@@ -1,0 +1,346 @@
+"""Policy discovery and hour-by-hour episode stepping for the live simulator viewer.
+
+No Streamlit imports here, so everything is testable with pytest. The viewer
+(``app/live_sim.py``) drives the same ``FlexHomeEnv`` that is used for training.
+
+Policy hooks
+------------
+Policies that do not exist yet are discovered as soon as their code / model files appear:
+
+* ``flexpilot.baselines.rules.SelfConsumptionPolicy`` and ``PriceThresholdPolicy``: classes
+  constructed with ``(cfg: HouseholdConfig)`` that have ``act(obs, env) -> int``.
+* ``flexpilot.baselines.lp_optimum.LPOptimumPolicy``: same contract (it may plan the whole day
+  in ``reset(env, seed)`` with perfect foresight).
+* Q-learning: ``results/models/q_table_*.npy`` plus a loader
+  ``flexpilot.agents.q_learning.load_q_policy(path) -> Policy``.
+* PPO: ``results/models/ppo_*/best_model.zip`` (Stable-Baselines3, loaded on CPU).
+
+Missing hooks or files simply mean the policy is not offered.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import importlib
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+
+from flexpilot.config import HouseholdConfig
+from flexpilot.data.loaders import PROJECT_ROOT
+from flexpilot.data.splits import Split
+from flexpilot.env import FlexHomeEnv
+from flexpilot.env.flex_home_env import ACTION_FRACTIONS, IDLE_ACTION, STEPS_PER_EPISODE
+from flexpilot.env.prices import WINDOWS, buy_price, feed_in_price, window_index
+
+MODELS_DIR = PROJECT_ROOT / "results" / "models"
+RANDOM = "Random"
+IDLE = "Idle (no battery)"
+FLOW_EPS_KWH = 1e-6
+
+
+# ---------------------------------------------------------------------------------------
+# Policies
+# ---------------------------------------------------------------------------------------
+class Policy(Protocol):
+    """Anything that maps an observation to a discrete FlexHomeEnv action."""
+
+    def reset(self, env: FlexHomeEnv, seed: int) -> None: ...
+
+    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int: ...
+
+
+class RandomPolicy:
+    """Uniformly random action (seeded)."""
+
+    def __init__(self) -> None:
+        self._rng = np.random.default_rng(0)
+
+    def reset(self, env: FlexHomeEnv, seed: int) -> None:
+        self._rng = np.random.default_rng(seed)
+
+    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
+        return int(self._rng.integers(len(ACTION_FRACTIONS)))
+
+
+class IdlePolicy:
+    """Never uses the battery: equals the household without a battery (Haushalt ohne Speicher)."""
+
+    def reset(self, env: FlexHomeEnv, seed: int) -> None:
+        return None
+
+    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
+        return IDLE_ACTION
+
+
+class SB3Policy:
+    """Stable-Baselines3 model (PPO/DQN) loaded lazily on CPU, deterministic actions."""
+
+    def __init__(self, path: Path, algo: str = "PPO") -> None:
+        self.path = path
+        self.algo = algo
+        self._model: Any = None
+
+    def reset(self, env: FlexHomeEnv, seed: int) -> None:
+        if self._model is None:
+            sb3 = importlib.import_module("stable_baselines3")
+            self._model = getattr(sb3, self.algo).load(str(self.path), device="cpu")
+
+    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
+        action, _ = self._model.predict(obs, deterministic=True)
+        return int(action)
+
+
+class _ResetAdapter:
+    """Wraps a hook policy that may lack ``reset``."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+
+    def reset(self, env: FlexHomeEnv, seed: int) -> None:
+        if hasattr(self.inner, "reset"):
+            self.inner.reset(env, seed)
+
+    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
+        return int(self.inner.act(obs, env))
+
+
+@dataclass(frozen=True)
+class PolicySpec:
+    """A policy offered in the viewer: display label and a factory for a fresh instance."""
+
+    label: str
+    factory: Callable[[HouseholdConfig], Policy]
+
+
+def _hook(module: str, attr: str) -> Any | None:
+    try:
+        return getattr(importlib.import_module(module), attr, None)
+    except ImportError:
+        return None
+
+
+def discover_policies(models_dir: str | Path = MODELS_DIR) -> dict[str, PolicySpec]:
+    """All policies that can be run right now, in display order (label -> spec)."""
+    models_dir = Path(models_dir)
+    specs = [PolicySpec(RANDOM, lambda cfg: RandomPolicy()), PolicySpec(IDLE, lambda cfg: IdlePolicy())]
+
+    for label, module, attr in (
+        ("SelfConsumption", "flexpilot.baselines.rules", "SelfConsumptionPolicy"),
+        ("PriceThreshold", "flexpilot.baselines.rules", "PriceThresholdPolicy"),
+    ):
+        cls = _hook(module, attr)
+        if cls is not None:
+            specs.append(PolicySpec(label, lambda cfg, c=cls: _ResetAdapter(c(cfg))))
+
+    loader = _hook("flexpilot.agents.q_learning", "load_q_policy")
+    if loader is not None:
+        for path in sorted(models_dir.glob("q_table_*.npy")):
+            label = f"Q-learning ({path.stem.removeprefix('q_table_')})"
+            specs.append(PolicySpec(label, lambda cfg, p=path, ld=loader: _ResetAdapter(ld(p))))
+
+    for path in sorted(models_dir.glob("ppo_*/best_model.zip")):
+        label = f"PPO ({path.parent.name.removeprefix('ppo_')})"
+        specs.append(PolicySpec(label, lambda cfg, p=path: SB3Policy(p, "PPO")))
+
+    lp = _hook("flexpilot.baselines.lp_optimum", "LPOptimumPolicy")
+    if lp is not None:
+        specs.append(PolicySpec("LP optimum", lambda cfg, c=lp: _ResetAdapter(c(cfg))))
+    return {s.label: s for s in specs}
+
+
+# ---------------------------------------------------------------------------------------
+# Days and day profiles
+# ---------------------------------------------------------------------------------------
+def largest_spread_day(df: pd.DataFrame, days: list[dt.date]) -> dt.date:
+    """Day with the largest max-min day-ahead price spread among ``days``."""
+    sub = df[df["ts_local"].dt.date.isin(days)]
+    price = sub["price_eur_kwh"].groupby(sub["ts_local"].dt.date)
+    return (price.max() - price.min()).idxmax()
+
+
+def day_profile(df: pd.DataFrame, date: dt.date, cfg: HouseholdConfig) -> pd.DataFrame:
+    """Known inputs of one local day (24 rows): prices, §14a window, PV and load.
+
+    Used to show the future hours faintly before they are played.
+    """
+    day = df[df["ts_local"].dt.date == date].sort_values("ts_utc")
+    if len(day) != STEPS_PER_EPISODE:
+        raise ValueError(f"{date} is not a complete 24-hour day")
+    hours = day["ts_local"].dt.hour.to_numpy()
+    da = day["price_eur_kwh"].to_numpy(dtype=np.float64)
+    win = window_index(hours, cfg)
+    return pd.DataFrame(
+        {
+            "hour": hours,
+            "day_ahead_eur_kwh": da,
+            "buy_price": buy_price(da, hours, cfg),
+            "feed_in_price": feed_in_price(da, cfg),
+            "window": [WINDOWS[i] for i in win],
+            "pv_kw": day["pv_kw"].to_numpy(dtype=np.float64),
+            "load_kw": day["load_kw"].to_numpy(dtype=np.float64),
+        }
+    )
+
+
+def price_levels(profile: pd.DataFrame) -> list[str]:
+    """Price level per hour: 'negative' (day-ahead < 0), 'cheap', 'normal' or 'expensive' (day terciles)."""
+    buy = profile["buy_price"].to_numpy()
+    lo, hi = np.quantile(buy, [1 / 3, 2 / 3])
+    levels = []
+    for b, da in zip(buy, profile["day_ahead_eur_kwh"].to_numpy(), strict=True):
+        if da < 0:
+            levels.append("negative")
+        elif b <= lo:
+            levels.append("cheap")
+        elif b >= hi:
+            levels.append("expensive")
+        else:
+            levels.append("normal")
+    return levels
+
+
+# ---------------------------------------------------------------------------------------
+# Energy flows of one hour
+# ---------------------------------------------------------------------------------------
+def energy_flows(pv: float, load: float, battery_grid_kwh: float) -> dict[str, float]:
+    """Split one hour into directed flows (kWh) between PV, house, battery and grid.
+
+    PV serves the house first, then charges the battery, the rest is exported. A discharging
+    battery serves the remaining house load first, the rest is exported. Sum of grid flows
+    equals the env's import/export.
+    """
+    pv_house = min(pv, load)
+    surplus = pv - pv_house
+    residual = load - pv_house
+    flows = dict.fromkeys(
+        ("pv_house", "pv_battery", "pv_grid", "grid_house", "grid_battery", "battery_house", "battery_grid"),
+        0.0,
+    )
+    flows["pv_house"] = pv_house
+    if battery_grid_kwh >= 0:  # charging (or idle)
+        flows["pv_battery"] = min(surplus, battery_grid_kwh)
+        flows["grid_battery"] = battery_grid_kwh - flows["pv_battery"]
+        flows["pv_grid"] = surplus - flows["pv_battery"]
+        flows["grid_house"] = residual
+    else:
+        discharge = -battery_grid_kwh
+        flows["battery_house"] = min(residual, discharge)
+        flows["battery_grid"] = discharge - flows["battery_house"]
+        flows["grid_house"] = residual - flows["battery_house"]
+        flows["pv_grid"] = surplus
+    return {k: (v if v > FLOW_EPS_KWH else 0.0) for k, v in flows.items()}
+
+
+def action_label(battery_grid_kwh: float) -> str:
+    """Human-readable label of what the battery actually did this hour."""
+    if battery_grid_kwh > FLOW_EPS_KWH:
+        return f"Charging {battery_grid_kwh:.1f} kWh"
+    if battery_grid_kwh < -FLOW_EPS_KWH:
+        return f"Discharging {-battery_grid_kwh:.1f} kWh"
+    return "Idle"
+
+
+# ---------------------------------------------------------------------------------------
+# Episode stepping
+# ---------------------------------------------------------------------------------------
+def make_env(df: pd.DataFrame, split: Split, cfg: HouseholdConfig, forecast_noise: float | None = None) -> FlexHomeEnv:
+    """FlexHomeEnv on ``df`` with an optional forecast-noise override."""
+    if forecast_noise is not None:
+        cfg = dataclasses.replace(cfg, forecast_noise=float(forecast_noise))
+    return FlexHomeEnv(data=df, split=split, config=cfg)
+
+
+class LiveEpisode:
+    """One day of one policy in FlexHomeEnv, advanced one hour per ``step()``."""
+
+    def __init__(self, env: FlexHomeEnv, policy: Policy, date: dt.date, soc: float, seed: int) -> None:
+        self.env = env
+        self.policy = policy
+        self.obs, _ = env.reset(seed=seed, options={"date": date.isoformat(), "soc": soc})
+        policy.reset(env, seed)
+        self.date = date
+        self.start_soc = soc
+        self.done = False
+        self.rows: list[dict[str, Any]] = []
+
+    @property
+    def hours_played(self) -> int:
+        return len(self.rows)
+
+    def step(self) -> dict[str, Any] | None:
+        """Play one hour; returns the step info (plus cumulative cost) or None when the day is over."""
+        if self.done:
+            return None
+        action = self.policy.act(self.obs, self.env)
+        self.obs, _, terminated, truncated, info = self.env.step(action)
+        prev = self.rows[-1]["cum_cost_eur"] if self.rows else 0.0
+        row = dict(info, cum_cost_eur=prev + info["cost_eur"])
+        self.rows.append(row)
+        self.done = bool(terminated or truncated)
+        return row
+
+    def history(self) -> pd.DataFrame:
+        """Played hours as a DataFrame (env columns plus ``cum_cost_eur``)."""
+        return pd.DataFrame(self.rows)
+
+    @property
+    def soc(self) -> float:
+        return self.rows[-1]["soc"] if self.rows else self.start_soc
+
+    @property
+    def cost(self) -> float:
+        return self.rows[-1]["cum_cost_eur"] if self.rows else 0.0
+
+
+def run_day(env: FlexHomeEnv, policy: Policy, date: dt.date, soc: float, seed: int) -> pd.DataFrame:
+    """Play a whole day and return its history (24 rows)."""
+    ep = LiveEpisode(env, policy, date, soc, seed)
+    while ep.step() is not None:
+        pass
+    return ep.history()
+
+
+# ---------------------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------------------
+def savings(cost_selected: float, cost_compare: float) -> tuple[float, float]:
+    """Savings in EUR and in % of the compare policy's cost (abs value; NaN if it is ~0)."""
+    eur = cost_compare - cost_selected
+    pct = 100.0 * eur / abs(cost_compare) if abs(cost_compare) > 1e-9 else math.nan
+    return eur, pct
+
+
+def episode_summary(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, float]:
+    """Key numbers of a played day."""
+    if hist.empty:
+        return {"cost_eur": 0.0, "adjusted_cost_eur": 0.0, "cycles": 0.0, "kwh_bought_negative": 0.0,
+                "import_kwh": 0.0, "export_kwh": 0.0, "clipped_steps": 0.0}  # fmt: skip
+    neg = hist["day_ahead_eur_kwh"] < 0
+    return {
+        "cost_eur": float(hist["cost_eur"].sum()),
+        # Bill plus wear minus the value of the energy added to the battery (= -return).
+        "adjusted_cost_eur": float(-hist["reward"].sum()),
+        # Equivalent full cycles: stored-energy throughput / (2 * capacity).
+        "cycles": float(hist["battery_kwh"].abs().sum() / (2 * capacity_kwh)),
+        "kwh_bought_negative": float(hist.loc[neg, "import_kwh"].sum()),
+        "import_kwh": float(hist["import_kwh"].sum()),
+        "export_kwh": float(hist["export_kwh"].sum()),
+        "clipped_steps": float(hist["clipped"].sum()),
+    }
+
+
+def combined_history(histories: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Stack the histories of several policies with a leading ``policy`` column (for CSV export)."""
+    frames = [h.assign(policy=name) for name, h in histories.items() if not h.empty]
+    if not frames:
+        return pd.DataFrame()
+    out = pd.concat(frames, ignore_index=True)
+    return out[["policy", *[c for c in out.columns if c != "policy"]]]
