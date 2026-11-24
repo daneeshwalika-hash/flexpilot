@@ -19,6 +19,7 @@ dependencies = [
     "plotly",
     "streamlit",
     "demandlib",
+    "highspy>=1.16.0",
 ]
 
 [dependency-groups]

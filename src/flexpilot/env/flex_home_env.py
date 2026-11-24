@@ -116,12 +116,25 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
     def step(self, action: int | np.integer) -> tuple[npt.NDArray[np.float32], float, bool, bool, dict[str, Any]]:
         if not self.action_space.contains(action):
             raise ValueError(f"Invalid action {action!r}")
+        request = ACTION_FRACTIONS[int(action)] * self.battery.max_power_kw  # 1-hour step: kW == kWh
+        return self._advance(request, int(action))
+
+    def step_energy(self, request_kwh: float) -> tuple[npt.NDArray[np.float32], float, bool, bool, dict[str, Any]]:
+        """Step with a continuous grid-side battery energy (kWh, + = charge) instead of a discrete action.
+
+        Not part of the Gymnasium API: used to replay the continuous LP schedule through exactly the
+        same physics, prices and safety layer. ``info["action"]`` is -1.
+        """
+        return self._advance(float(request_kwh), -1)
+
+    def _advance(
+        self, request: float, action: int
+    ) -> tuple[npt.NDArray[np.float32], float, bool, bool, dict[str, Any]]:
         if self._t >= STEPS_PER_EPISODE:
             raise RuntimeError("Episode is over; call reset()")
         i = self._start_idx + self._t
         soc_before = self.battery.soc
 
-        request = ACTION_FRACTIONS[int(action)] * self.battery.max_power_kw  # 1-hour step: kW == kWh
         energy, clipped = clip_battery_energy(request, self.battery, soc_before)
         stored_kwh, grid_side_kwh, soc = self.battery.apply(energy)
 
@@ -200,6 +213,48 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
             ]
         )
         return np.clip(obs, -OBS_CLIP, OBS_CLIP).astype(np.float32)
+
+    # ---------------------------------------------------------------------------------
+    # Read-only inputs for rule-based controllers and the LP (what a home system knows)
+    # ---------------------------------------------------------------------------------
+    @property
+    def date(self) -> dt.date:
+        """Local date of the current episode."""
+        return self._date
+
+    @property
+    def t(self) -> int:
+        """Steps played in the current episode (= hour index of the next step)."""
+        return self._t
+
+    def current_inputs(self) -> dict[str, float]:
+        """Measured values of the hour about to be played: PV and load (kW), SoC, buy price."""
+        i = self._start_idx + min(self._t, STEPS_PER_EPISODE - 1)
+        return {
+            "hour": float(self._hour[i]),
+            "pv_kw": float(self._pv[i]),
+            "load_kw": float(self._load[i]),
+            "soc": self.battery.soc,
+            "buy_price": float(self._buy[i]),
+        }
+
+    def day_inputs(self) -> pd.DataFrame:
+        """All 24 hours of the episode day: day-ahead, buy and feed-in prices, PV, load.
+
+        Prices are known a day ahead (auction ~12:00, published ~13:00). PV and load are the
+        realised values: rules use only the current hour, the LP (perfect foresight) uses all.
+        """
+        sl = slice(self._start_idx, self._start_idx + STEPS_PER_EPISODE)
+        return pd.DataFrame(
+            {
+                "hour": self._hour[sl],
+                "day_ahead_eur_kwh": self._day_ahead[sl],
+                "buy_price": self._buy[sl],
+                "feed_in_price": self._feed[sl],
+                "pv_kw": self._pv[sl],
+                "load_kw": self._load[sl],
+            }
+        )
 
     def episode_history(self) -> pd.DataFrame:
         """All step infos of the current episode as a DataFrame (battery limits in ``attrs``)."""

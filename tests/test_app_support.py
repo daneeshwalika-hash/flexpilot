@@ -51,6 +51,19 @@ def test_discovery_without_models(tmp_path: Path) -> None:
     assert not any(k.startswith(("PPO", "Q-learning")) for k in specs)
 
 
+def test_discovery_finds_rule_baselines_and_lp(tmp_path: Path, sample: pd.DataFrame, cfg: HouseholdConfig) -> None:
+    specs = discover_policies(tmp_path)
+    assert list(specs) == [RANDOM, IDLE, "SelfConsumption", "PriceThreshold", "LP optimum"]
+    for name in ("SelfConsumption", "PriceThreshold", "LP optimum"):
+        hist = run_day(make_env(sample, "train", cfg), specs[name].factory(cfg), DATE, 0.5, seed=0)
+        assert len(hist) == 24
+    # The viewer replays the LP schedule exactly (continuous energies, no clipping).
+    lp_policy = specs["LP optimum"].factory(cfg)
+    hist = run_day(make_env(sample, "train", cfg), lp_policy, DATE, 0.5, seed=0)
+    assert not hist["clipped"].any() and (hist["action"] == -1).all()
+    assert hist["cum_cost_eur"].iloc[-1] == pytest.approx(lp_policy.result.cost_eur, abs=1e-6)
+
+
 def test_discovery_ignores_q_table_without_loader_and_finds_ppo_files(tmp_path: Path) -> None:
     np.save(tmp_path / "q_table_v1.npy", np.zeros((2, 5)))
     (tmp_path / "ppo_run1").mkdir()

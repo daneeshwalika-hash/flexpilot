@@ -11,6 +11,9 @@ Policies that do not exist yet are discovered as soon as their code / model file
   constructed with ``(cfg: HouseholdConfig)`` that have ``act(obs, env) -> int``.
 * ``flexpilot.baselines.lp_optimum.LPOptimumPolicy``: same contract (it may plan the whole day
   in ``reset(env, seed)`` with perfect foresight).
+* Optional for any policy: ``act_kwh(obs, env) -> float`` (continuous grid-side battery energy).
+  If present, the episode is stepped with ``env.step_energy`` instead of ``env.step``, so the
+  continuous LP schedule is replayed exactly.
 * Q-learning: ``results/models/q_table_*.npy`` plus a loader
   ``flexpilot.agents.q_learning.load_q_policy(path) -> Policy``.
 * PPO: ``results/models/ppo_*/best_model.zip`` (Stable-Baselines3, loaded on CPU).
@@ -110,6 +113,12 @@ class _ResetAdapter:
 
     def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
         return int(self.inner.act(obs, env))
+
+    def __getattr__(self, name: str) -> Any:
+        # Optional extras of the inner policy (e.g. act_kwh, result) stay visible.
+        if name == "inner":
+            raise AttributeError(name)
+        return getattr(self.inner, name)
 
 
 @dataclass(frozen=True)
@@ -279,8 +288,10 @@ class LiveEpisode:
         """Play one hour; returns the step info (plus cumulative cost) or None when the day is over."""
         if self.done:
             return None
-        action = self.policy.act(self.obs, self.env)
-        self.obs, _, terminated, truncated, info = self.env.step(action)
+        if hasattr(self.policy, "act_kwh"):
+            self.obs, _, terminated, truncated, info = self.env.step_energy(self.policy.act_kwh(self.obs, self.env))
+        else:
+            self.obs, _, terminated, truncated, info = self.env.step(self.policy.act(self.obs, self.env))
         prev = self.rows[-1]["cum_cost_eur"] if self.rows else 0.0
         row = dict(info, cum_cost_eur=prev + info["cost_eur"])
         self.rows.append(row)
