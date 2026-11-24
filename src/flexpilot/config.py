@@ -71,6 +71,9 @@ class HouseholdConfig:
     episode_hours: int
     gamma: float
     seed: int
+    no_feed_in_at_negative_price: bool = True
+    wear_cost_eur_per_kwh: float = 0.02
+    forecast_noise: float = 0.10
 
 
 def _require(cond: bool, msg: str) -> None:
@@ -103,6 +106,8 @@ def _validate(cfg: HouseholdConfig) -> None:
     _require(-90 <= cfg.location.lat <= 90 and -180 <= cfg.location.lon <= 180, "invalid location")
     _require(cfg.episode_hours > 0, "episode_hours must be > 0")
     _require(0.0 < cfg.gamma <= 1.0, "gamma must be in (0, 1]")
+    _require(cfg.wear_cost_eur_per_kwh >= 0, "wear_cost_eur_per_kwh must be >= 0")
+    _require(0.0 <= cfg.forecast_noise < 1.0, "forecast_noise must be in [0, 1)")
     hours = sorted(h for w in (cfg.grid_fee.low, cfg.grid_fee.normal, cfg.grid_fee.high) for h in w.hours)
     _require(hours == list(range(24)), "grid_fee windows must cover each hour 0-23 exactly once")
 
@@ -133,6 +138,9 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
             episode_hours=int(raw["episode_hours"]),
             gamma=float(raw["gamma"]),
             seed=int(raw["seed"]),
+            no_feed_in_at_negative_price=bool(raw.get("no_feed_in_at_negative_price", True)),
+            wear_cost_eur_per_kwh=float(raw.get("wear_cost_eur_per_kwh", 0.02)),
+            forecast_noise=float(raw.get("forecast_noise", 0.10)),
         )
     except (KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, ConfigError):

@@ -17,6 +17,10 @@ battery:
 base_load_kwh_per_year: 4500
 feed_in_eur_per_kwh: 0.0786
 price_markup_eur_per_kwh: 0.18  # placeholder: taxes, levies, supplier margin
+# Solarspitzengesetz: new PV systems get no feed-in tariff in hours with negative day-ahead price
+no_feed_in_at_negative_price: true  # verify
+wear_cost_eur_per_kwh: 0.02  # battery degradation cost per kWh of stored-energy change
+forecast_noise: 0.10  # std of multiplicative Gaussian noise on future values in the observation
 
 # §14a EnWG time-variable grid fees (hours are 0-23, each hour in exactly one window)
 # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet

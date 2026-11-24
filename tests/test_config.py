@@ -26,3 +26,10 @@ def test_soc_min_not_below_soc_max_raises(tmp_path: Path) -> None:
     bad.write_text(yaml.safe_dump(raw), encoding="utf-8")
     with pytest.raises(ConfigError, match="soc_min"):
         load_config(bad)
+
+
+def test_env_settings_loaded() -> None:
+    cfg = load_config()
+    assert cfg.no_feed_in_at_negative_price is True
+    assert cfg.wear_cost_eur_per_kwh == 0.02
+    assert cfg.forecast_noise == 0.10
