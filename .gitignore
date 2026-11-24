@@ -1,0 +1,21 @@
+# Data (sample is committed)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Environments and secrets
+.venv/
+.env
+
+# Experiment tracking and run outputs
+mlruns/
+results/runs/
+
+# Caches and build artefacts
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/

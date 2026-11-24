@@ -1,0 +1,142 @@
+"""Load the household YAML config into frozen, validated dataclasses."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "configs" / "household_default.yaml"
+
+
+class ConfigError(ValueError):
+    """Raised when the config file is missing fields or contains invalid values."""
+
+
+@dataclass(frozen=True)
+class Location:
+    name: str
+    lat: float
+    lon: float
+
+
+@dataclass(frozen=True)
+class Battery:
+    capacity_kwh: float
+    max_power_kw: float
+    soc_min: float
+    soc_max: float
+    efficiency_roundtrip: float
+
+
+@dataclass(frozen=True)
+class FeeWindow:
+    eur_per_kwh: float
+    hours: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class GridFee:
+    low: FeeWindow
+    normal: FeeWindow
+    high: FeeWindow
+
+    def fee_for_hour(self, hour: int) -> float:
+        """Return the grid fee (EUR/kWh) that applies in the given hour of day."""
+        for window in (self.low, self.normal, self.high):
+            if hour % 24 in window.hours:
+                return window.eur_per_kwh
+        raise ConfigError(f"No grid fee window for hour {hour}")
+
+
+@dataclass(frozen=True)
+class OptionalDevice:
+    enabled: bool = False
+
+
+@dataclass(frozen=True)
+class HouseholdConfig:
+    location: Location
+    pv_kwp: float
+    pv_performance_ratio: float
+    battery: Battery
+    base_load_kwh_per_year: float
+    feed_in_eur_per_kwh: float
+    price_markup_eur_per_kwh: float
+    grid_fee: GridFee
+    ev: OptionalDevice
+    heat_pump: OptionalDevice
+    episode_hours: int
+    gamma: float
+    seed: int
+
+
+def _require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise ConfigError(msg)
+
+
+def _section(raw: dict[str, Any], key: str) -> dict[str, Any]:
+    value = raw.get(key)
+    _require(isinstance(value, dict), f"Missing or invalid section '{key}'")
+    return value
+
+
+def _fee_window(raw: dict[str, Any], key: str) -> FeeWindow:
+    sec = _section(raw, key)
+    try:
+        return FeeWindow(float(sec["eur_per_kwh"]), tuple(int(h) for h in sec["hours"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ConfigError(f"Invalid grid_fee.{key}: {exc!r}") from exc
+
+
+def _validate(cfg: HouseholdConfig) -> None:
+    b = cfg.battery
+    _require(0.0 <= b.soc_min < b.soc_max <= 1.0, "battery: need 0 <= soc_min < soc_max <= 1")
+    _require(b.capacity_kwh > 0 and b.max_power_kw > 0, "battery: capacity and power must be > 0")
+    _require(0.0 < b.efficiency_roundtrip <= 1.0, "battery: efficiency_roundtrip must be in (0, 1]")
+    _require(cfg.pv_kwp >= 0, "pv_kwp must be >= 0")
+    _require(0.0 < cfg.pv_performance_ratio <= 1.0, "pv_performance_ratio must be in (0, 1]")
+    _require(cfg.base_load_kwh_per_year > 0, "base_load_kwh_per_year must be > 0")
+    _require(-90 <= cfg.location.lat <= 90 and -180 <= cfg.location.lon <= 180, "invalid location")
+    _require(cfg.episode_hours > 0, "episode_hours must be > 0")
+    _require(0.0 < cfg.gamma <= 1.0, "gamma must be in (0, 1]")
+    hours = sorted(h for w in (cfg.grid_fee.low, cfg.grid_fee.normal, cfg.grid_fee.high) for h in w.hours)
+    _require(hours == list(range(24)), "grid_fee windows must cover each hour 0-23 exactly once")
+
+
+def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
+    """Load and validate a household config from a YAML file."""
+    with open(path, encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh)
+    _require(isinstance(raw, dict), "Config root must be a mapping")
+    try:
+        loc = _section(raw, "location")
+        fee = _section(raw, "grid_fee")
+        cfg = HouseholdConfig(
+            location=Location(str(loc["name"]), float(loc["lat"]), float(loc["lon"])),
+            pv_kwp=float(raw["pv_kwp"]),
+            pv_performance_ratio=float(raw["pv_performance_ratio"]),
+            battery=Battery(**{k: float(v) for k, v in _section(raw, "battery").items()}),
+            base_load_kwh_per_year=float(raw["base_load_kwh_per_year"]),
+            feed_in_eur_per_kwh=float(raw["feed_in_eur_per_kwh"]),
+            price_markup_eur_per_kwh=float(raw["price_markup_eur_per_kwh"]),
+            grid_fee=GridFee(
+                low=_fee_window(fee, "low"),
+                normal=_fee_window(fee, "normal"),
+                high=_fee_window(fee, "high"),
+            ),
+            ev=OptionalDevice(bool(_section(raw, "ev").get("enabled", False))),
+            heat_pump=OptionalDevice(bool(_section(raw, "heat_pump").get("enabled", False))),
+            episode_hours=int(raw["episode_hours"]),
+            gamma=float(raw["gamma"]),
+            seed=int(raw["seed"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        if isinstance(exc, ConfigError):
+            raise
+        raise ConfigError(f"Invalid config: {exc!r}") from exc
+    _validate(cfg)
+    return cfg

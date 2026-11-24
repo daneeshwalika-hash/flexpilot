@@ -1,0 +1,28 @@
+"""Tests for config loading and validation."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from flexpilot.config import DEFAULT_CONFIG_PATH, ConfigError, load_config
+
+
+def test_load_default_config() -> None:
+    cfg = load_config()
+    assert cfg.location.name == "Gärtringen"
+    assert cfg.battery.capacity_kwh == 10
+    assert cfg.battery.soc_min < cfg.battery.soc_max
+    assert cfg.ev.enabled is False and cfg.heat_pump.enabled is False
+    assert cfg.seed == 42
+    assert cfg.grid_fee.fee_for_hour(17) == cfg.grid_fee.high.eur_per_kwh
+
+
+def test_soc_min_not_below_soc_max_raises(tmp_path: Path) -> None:
+    raw = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+    raw["battery"]["soc_min"] = 0.95
+    raw["battery"]["soc_max"] = 0.10
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ConfigError, match="soc_min"):
+        load_config(bad)

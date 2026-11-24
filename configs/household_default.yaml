@@ -1,0 +1,42 @@
+# Default household for FlexPilot (Layer A: battery only)
+location:
+  name: Gärtringen
+  lat: 48.64
+  lon: 8.90
+
+pv_kwp: 10
+pv_performance_ratio: 0.80
+
+battery:
+  capacity_kwh: 10
+  max_power_kw: 5
+  soc_min: 0.10
+  soc_max: 0.95
+  efficiency_roundtrip: 0.90
+
+base_load_kwh_per_year: 4500
+feed_in_eur_per_kwh: 0.0786
+price_markup_eur_per_kwh: 0.18  # placeholder: taxes, levies, supplier margin
+
+# §14a EnWG time-variable grid fees (hours are 0-23, each hour in exactly one window)
+# ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
+grid_fee:
+  low:
+    eur_per_kwh: 0.03   # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
+    hours: [0, 1, 2, 3, 4, 5, 22, 23]
+  normal:
+    eur_per_kwh: 0.08   # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
+    hours: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21]
+  high:
+    eur_per_kwh: 0.15   # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
+    hours: [16, 17, 18, 19, 20]
+
+ev:
+  enabled: false  # Layer B
+
+heat_pump:
+  enabled: false  # Layer C
+
+episode_hours: 24
+gamma: 0.99
+seed: 42
