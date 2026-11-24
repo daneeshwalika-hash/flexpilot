@@ -1,5 +1,5 @@
 strategy,days,bill_eur_day,net_cost_eur_day,net_cost_std,savings_eur_day,savings_pct,cycles_day,import_kwh_day,share_import_negative_price
 Idle (no battery),91,1.8247,1.8247,1.1874,0.0000,0.0000,0.0000,7.8381,0.0130
-SelfConsumption,91,2.0632,1.0896,1.5821,0.7351,39.4078,0.1477,7.8381,0.0130
-PriceThreshold,91,3.3860,3.9405,1.1330,-2.1158,-113.4167,0.8289,15.6691,0.0180
-LP optimum (upper bound),91,1.3355,0.1477,1.4557,1.6770,89.8978,0.7930,6.7240,0.0154
+SelfConsumption,91,-0.3119,0.5182,1.6381,1.3065,70.0372,0.6629,0.8522,0.0000
+PriceThreshold,91,0.9766,1.2030,1.2731,0.6217,33.3282,0.7217,6.7021,0.0004
+LP optimum (upper bound),91,0.1455,0.3058,1.4363,1.5190,81.4253,0.6542,2.7042,0.0180

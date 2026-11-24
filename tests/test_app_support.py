@@ -20,10 +20,10 @@ from flexpilot.app_support import (
     combined_history,
     day_profile,
     discover_policies,
-    energy_flows,
     episode_summary,
     largest_spread_day,
     make_env,
+    mode_labels,
     price_levels,
     run_day,
     savings,
@@ -31,6 +31,7 @@ from flexpilot.app_support import (
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import load_hourly, split_days
 from flexpilot.env.flex_home_env import STEPS_PER_EPISODE
+from flexpilot.env.flows import energy_flows
 
 DATE = dt.date(2024, 1, 10)
 
@@ -126,9 +127,12 @@ def test_energy_flows_cases() -> None:
     assert (f["battery_house"], f["battery_grid"], f["grid_house"]) == (1.0, 1.5, 0.0)
     f = energy_flows(pv=0.0, load=1.0, battery_grid_kwh=5.0)  # grid charging
     assert (f["grid_house"], f["grid_battery"]) == (1.0, 5.0)
-    assert action_label(5.0) == "Charging 5.0 kWh"
-    assert action_label(-2.5) == "Discharging 2.5 kWh"
-    assert action_label(0.0) == "Idle"
+    assert action_label("GRID_FULL", 5.0) == "Grid charge 5 kWh · charging 5.0 kWh"
+    assert action_label("GRID_HALF", 2.5) == "Grid charge 2.5 kWh · charging 2.5 kWh"
+    assert action_label("AUTO", -0.4) == "Auto (self-consumption) · discharging 0.4 kWh"
+    assert action_label("SAVE_PV", 0.0) == "Save PV · battery idle"
+    assert action_label("HOLD", 0.0) == "Hold"
+    assert mode_labels(10.0)["GRID_HALF"] == "Grid charge 5 kWh"
 
 
 def test_day_profile_and_levels(sample: pd.DataFrame, cfg: HouseholdConfig) -> None:

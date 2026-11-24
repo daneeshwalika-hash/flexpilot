@@ -1,11 +1,10 @@
-"""Rule-based charging baselines (Regelbasierte Strategien) for FlexHomeEnv-v0.
+"""Rule-based baselines (Regelbasierte Strategien) for FlexHomeEnv-v0, built on the operating modes.
 
-All rules share the viewer's policy interface (see ``flexpilot.app_support``):
-constructed with the household config, ``reset(env, seed)`` at the start of a day and
-``act(obs, env) -> int`` every hour. They ignore the RL observation vector and read only what a
-real home energy management system knows: the current PV power, load and SoC
-(``env.current_inputs()``) and the day-ahead prices of the whole day (``env.day_inputs()``),
-which are published the day before at about 13:00.
+All rules share the viewer's policy interface (see ``flexpilot.app_support``): constructed with
+the household config, ``reset(env, seed)`` at the start of a day and ``act(obs, env) -> int``
+(a ``Mode``) every hour. They ignore the RL observation vector and read only what a real home
+energy management system knows: current PV, load and SoC (``env.current_inputs()``) and the
+day-ahead prices of the whole day (``env.day_inputs()``), published the day before at ~13:00.
 """
 
 from __future__ import annotations
@@ -17,19 +16,14 @@ import numpy.typing as npt
 
 from flexpilot.config import HouseholdConfig
 from flexpilot.env import FlexHomeEnv
-from flexpilot.env.flex_home_env import ACTION_FRACTIONS, IDLE_ACTION
-
-CHARGE_FULL = len(ACTION_FRACTIONS) - 1
-DISCHARGE_FULL = 0
-FLAT_PRICE_EPS = 1e-9  # EUR/kWh: quantile spread below this counts as a flat-price day
+from flexpilot.env.flex_home_env import Mode
 
 
 class RulePolicy:
-    """Common base: action levels in kWh (grid side) for a 1-hour step."""
+    """Common base of the rules."""
 
     def __init__(self, cfg: HouseholdConfig) -> None:
         self.cfg = cfg
-        self.levels_kwh = np.array(ACTION_FRACTIONS) * cfg.battery.max_power_kw
 
     def reset(self, env: FlexHomeEnv, seed: int) -> None:
         return None
@@ -39,41 +33,25 @@ class RulePolicy:
 
 
 class IdlePolicy(RulePolicy):
-    """Never uses the battery: the "no battery" reference (Haushalt ohne Speicher)."""
+    """Always HOLD: the "no battery" reference (Haushalt ohne Speicher)."""
 
     def act(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> int:
-        return IDLE_ACTION
+        return int(Mode.HOLD)
 
 
 class SelfConsumptionPolicy(RulePolicy):
-    """Eigenverbrauchsoptimierung: store PV surplus, cover deficits from the battery.
-
-    PV surplus: charge with the largest level that does not exceed the surplus (so the battery is
-    never charged from the grid). Deficit: discharge with the level closest to the deficit
-    (ties go to the smaller level). Otherwise idle.
-    """
+    """Always AUTO (Eigenverbrauchsoptimierung): store PV surplus, cover the house deficit."""
 
     def act(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> int:
-        now = env.current_inputs()
-        net = now["pv_kw"] - now["load_kw"]  # 1-hour step: kW == kWh
-        if net > 0:
-            feasible = np.flatnonzero((self.levels_kwh >= 0) & (self.levels_kwh <= net + 1e-12))
-            return int(feasible[np.argmax(self.levels_kwh[feasible])])
-        if net < 0:
-            deficit = -net
-            candidates = np.flatnonzero(self.levels_kwh <= 0)
-            distance = np.abs(-self.levels_kwh[candidates] - deficit)
-            # Smallest distance; among ties the smallest discharge (largest level value).
-            order = np.lexsort((-self.levels_kwh[candidates], distance))
-            return int(candidates[order[0]])
-        return IDLE_ACTION
+        return int(Mode.AUTO)
 
 
 class PriceThresholdPolicy(RulePolicy):
-    """Preisschwellen-Strategie: charge full in the cheapest quarter of the day, discharge full in the dearest.
+    """Smart price rule (Preisschwellen-Regel), the baseline the RL agent must beat.
 
-    Thresholds are the 25 % and 75 % quantiles of the day's buy prices. On a flat-price day
-    (quantiles equal) the rule stays idle instead of charging and discharging pointlessly.
+    GRID_FULL in hours whose buy price is <= the day's 25 % quantile AND where the expected
+    arbitrage margin pays for the wear: q75 * roundtrip_efficiency - price > 2 * wear_cost.
+    Otherwise AUTO (self-consumption). Uses only the day-ahead prices, known since ~13:00 the day before.
     """
 
     def __init__(self, cfg: HouseholdConfig, low_q: float = 0.25, high_q: float = 0.75) -> None:
@@ -83,7 +61,7 @@ class PriceThresholdPolicy(RulePolicy):
         self._thresholds = (0.0, 0.0)
 
     def thresholds(self, env: FlexHomeEnv) -> tuple[float, float]:
-        """(low, high) buy-price thresholds of the episode day (cached per day)."""
+        """(q_low, q_high) of the episode day's buy prices (cached per day)."""
         if self._date != env.date:
             buy = env.day_inputs()["buy_price"].to_numpy()
             lo, hi = np.quantile(buy, [self.low_q, self.high_q])
@@ -93,13 +71,11 @@ class PriceThresholdPolicy(RulePolicy):
     def reset(self, env: FlexHomeEnv, seed: int) -> None:
         self._date = None
 
-    def act(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> int:
+    def grid_charge_worth_it(self, price: float, env: FlexHomeEnv) -> bool:
         lo, hi = self.thresholds(env)
-        if hi - lo < FLAT_PRICE_EPS:
-            return IDLE_ACTION
+        margin = hi * self.cfg.battery.efficiency_roundtrip - price
+        return price <= lo and margin > 2 * self.cfg.wear_cost_eur_per_kwh
+
+    def act(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> int:
         price = env.current_inputs()["buy_price"]
-        if price <= lo:
-            return CHARGE_FULL
-        if price >= hi:
-            return DISCHARGE_FULL
-        return IDLE_ACTION
+        return int(Mode.GRID_FULL if self.grid_charge_worth_it(price, env) else Mode.AUTO)

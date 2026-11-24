@@ -8,13 +8,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from flexpilot.app_support import energy_flows
 from flexpilot.baselines.lp_optimum import LPOptimumPolicy, solve_day, solve_env_day
 from flexpilot.baselines.rules import IdlePolicy, PriceThresholdPolicy, SelfConsumptionPolicy
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import load_hourly
 from flexpilot.env import FlexHomeEnv
-from flexpilot.env.flex_home_env import IDLE_ACTION
+from flexpilot.env.flex_home_env import Mode
+from flexpilot.env.flows import energy_flows
 from flexpilot.eval.evaluate import COLUMNS, evaluate, run_episode
 
 DAYS = ["2024-01-03", "2024-01-08", "2024-01-12"]
@@ -46,14 +46,15 @@ def flat_env(cfg: HouseholdConfig, pv: float = 0.0, load: float = 0.5) -> tuple[
     return FlexHomeEnv(data=data, split="all", config=flat_cfg), flat_cfg
 
 
-@pytest.mark.parametrize("day", DAYS)
-def test_lp_cost_not_above_any_rule(env: FlexHomeEnv, cfg: HouseholdConfig, day: str) -> None:
+def test_lp_net_cost_not_above_any_rule_on_all_sample_days(env: FlexHomeEnv, cfg: HouseholdConfig) -> None:
     rules = [IdlePolicy(cfg), SelfConsumptionPolicy(cfg), PriceThresholdPolicy(cfg)]
-    rule_costs = [-run_episode(env, p, day, 0.5)["reward"].sum() for p in rules]
-    env.reset(seed=0, options={"date": day, "soc": 0.5})
-    lp = solve_env_day(env)
-    assert lp.status == "Optimal"
-    assert all(lp.objective_eur <= c + EPS for c in rule_costs)
+    for day in [d.isoformat() for d in env.days]:
+        for soc in (0.2, 0.5, 0.9):
+            rule_costs = [-run_episode(env, p, day, soc)["reward"].sum() for p in rules]
+            env.reset(seed=0, options={"date": day, "soc": soc})
+            lp = solve_env_day(env)
+            assert lp.status == "Optimal"
+            assert all(lp.objective_eur <= c + EPS for c in rule_costs), (day, soc, lp.objective_eur, rule_costs)
 
 
 @pytest.mark.parametrize("day", DAYS)
@@ -65,6 +66,8 @@ def test_lp_respects_limits_and_replays_exactly(env: FlexHomeEnv, cfg: Household
     assert (s["soc"] >= b.soc_min - EPS).all() and (s["soc"] <= b.soc_max + EPS).all()
     assert (s["battery_grid_kwh"].abs() <= b.max_power_kw + EPS).all()
     assert (np.minimum(s["import_kwh"], s["export_kwh"]) <= EPS).all()
+    for r in s.to_dict("records"):  # like the env's modes, the LP never discharges into the grid
+        assert energy_flows(r["pv_kw"], r["load_kw"], r["battery_grid_kwh"])["battery_grid"] == 0.0
     # The same schedule played through the env gives the same costs and is never clipped.
     hist = run_episode(env, LPOptimumPolicy(cfg), day, 0.3)
     assert not hist["clipped"].any()
@@ -73,41 +76,50 @@ def test_lp_respects_limits_and_replays_exactly(env: FlexHomeEnv, cfg: Household
     np.testing.assert_allclose(hist["soc"], s["soc"], atol=1e-7)
 
 
+def test_rules_return_modes(env: FlexHomeEnv, cfg: HouseholdConfig) -> None:
+    env.reset(seed=0, options={"date": DAYS[0], "soc": 0.5})
+    assert IdlePolicy(cfg).act(None, env) == Mode.HOLD
+    assert SelfConsumptionPolicy(cfg).act(None, env) == Mode.AUTO
+    assert PriceThresholdPolicy(cfg).act(None, env) in (Mode.AUTO, Mode.GRID_FULL)
+
+
 def test_self_consumption_never_charges_from_grid(env: FlexHomeEnv, cfg: HouseholdConfig) -> None:
     policy = SelfConsumptionPolicy(cfg)
-    charged = 0.0
+    charged = discharged = 0.0
     for day in [d.isoformat() for d in env.days]:
         hist = run_episode(env, policy, day, 0.2)
+        assert (hist["mode"] == "AUTO").all()
         for r in hist.to_dict("records"):
-            assert energy_flows(r["pv_kw"], r["load_kw"], r["battery_grid_kwh"])["grid_battery"] == 0.0
-            charged += max(r["battery_grid_kwh"], 0.0)
-    assert charged > 0  # it does use PV surplus on some sample days
+            f = energy_flows(r["pv_kw"], r["load_kw"], r["battery_grid_kwh"])
+            assert f["grid_battery"] == 0.0 and f["battery_grid"] == 0.0
+            charged += f["pv_battery"]
+            discharged += f["battery_house"]
+    assert charged > 0 and discharged > 0  # it stores PV and covers the evening load
 
 
-def test_self_consumption_levels(cfg: HouseholdConfig) -> None:
-    policy = SelfConsumptionPolicy(cfg)
-    cases = {(6.0, 0.5): 4, (3.0, 0.5): 3, (2.0, 0.5): IDLE_ACTION, (0.0, 4.0): 0, (0.0, 2.0): 1, (0.0, 1.0): IDLE_ACTION,
-             (1.0, 1.0): IDLE_ACTION}  # fmt: skip
-    for (pv, load), expected in cases.items():
-        env, _ = flat_env(cfg, pv=pv, load=load)
-        env.reset(seed=0, options={"date": "2024-01-08", "soc": 0.5})
-        assert policy.act(None, env) == expected, (pv, load)
+def test_price_threshold_rule(env: FlexHomeEnv, cfg: HouseholdConfig) -> None:
+    rule = PriceThresholdPolicy(cfg)
+    grid_hours = 0
+    for day in [d.isoformat() for d in env.days]:
+        hist = run_episode(env, rule, day, 0.3)
+        lo, hi = np.quantile(hist["buy_price"], [0.25, 0.75])
+        rt, wear = cfg.battery.efficiency_roundtrip, cfg.wear_cost_eur_per_kwh
+        expect_grid = (hist["buy_price"] <= lo) & (hi * rt - hist["buy_price"] > 2 * wear)
+        assert (hist.loc[expect_grid, "mode"] == "GRID_FULL").all()
+        assert (hist.loc[~expect_grid, "mode"] == "AUTO").all()
+        grid_hours += int(expect_grid.sum())
+        for r in hist.to_dict("records"):
+            assert energy_flows(r["pv_kw"], r["load_kw"], r["battery_grid_kwh"])["battery_grid"] == 0.0
+    assert grid_hours > 0
 
 
-def test_price_threshold_flat_day_is_idle_and_not_better_than_lp(cfg: HouseholdConfig) -> None:
-    env, flat_cfg = flat_env(cfg)
+def test_price_threshold_flat_day_is_self_consumption_and_not_better_than_lp(cfg: HouseholdConfig) -> None:
+    env, flat_cfg = flat_env(cfg, pv=0.0, load=0.5)
     hist = run_episode(env, PriceThresholdPolicy(flat_cfg), "2024-01-08", 0.5)
-    assert (hist["battery_grid_kwh"] == 0).all()
+    assert (hist["mode"] == "AUTO").all()  # no price spread -> never grid-charges
+    assert (hist["battery_grid_kwh"] <= 0).all()
     env.reset(seed=0, options={"date": "2024-01-08", "soc": 0.5})
     assert -hist["reward"].sum() >= solve_env_day(env).objective_eur - EPS
-
-
-def test_price_threshold_charges_cheap_and_discharges_expensive(env: FlexHomeEnv, cfg: HouseholdConfig) -> None:
-    hist = run_episode(env, PriceThresholdPolicy(cfg), DAYS[0], 0.5)
-    lo, hi = np.quantile(hist["buy_price"], [0.25, 0.75])
-    assert (hist.loc[(hist["buy_price"] > lo) & (hist["buy_price"] < hi), "request_kwh"] == 0).all()
-    assert (hist.loc[hist["buy_price"] <= lo, "request_kwh"] == cfg.battery.max_power_kw).all()
-    assert (hist.loc[hist["buy_price"] >= hi, "request_kwh"] == -cfg.battery.max_power_kw).all()
 
 
 def test_lp_unbounded_trap_negative_prices(cfg: HouseholdConfig) -> None:

@@ -255,7 +255,7 @@ def render() -> None:
     kpi_ph.markdown(f"<div class='fp-kpis'>{''.join(cards)}</div>", unsafe_allow_html=True)
 
     hour_label = f"{h:02d}:00–{h + 1:02d}:00 · {policy_name}" if n else policy_name
-    flow_ph.plotly_chart(flow_figure(last, soc, bat.soc_min, bat.soc_max, hour_label), width="stretch",
+    flow_ph.plotly_chart(flow_figure(last, soc, bat.soc_min, bat.soc_max, hour_label, bat.max_power_kw), width="stretch",
                          key=f"flow_{n}_{time.monotonic_ns()}", config={"displayModeBar": False})  # fmt: skip
     pills = "".join(f"<span class='fp-pill' style='background:{c}'>{k}</span>" for k, c in LEVEL_COLOURS.items())
     info_ph.markdown(

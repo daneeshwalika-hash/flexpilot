@@ -4,13 +4,51 @@ A reinforcement-learning agent decides every hour how a German household charges
 battery (Layer A), later also the EV (Layer B) and heat pump (Layer C), to minimise electricity cost under
 dynamic day-ahead prices and §14a EnWG time-variable grid fees.
 
-## MDP idea
+## MDP (FlexHomeEnv-v0, Layer A: home battery)
 
-- **State:** hour of day, battery SoC, current price and grid-fee window, PV and load forecast.
-- **Action:** battery charge/discharge power for the next hour.
-- **Reward:** negative electricity cost of the hour (grid import incl. fees, minus feed-in revenue).
-- **Methods:** custom Gymnasium env, PPO/DQN (Stable-Baselines3), own tabular Q-learning, rule baselines
-  and a PuLP LP optimum with perfect foresight. Everything runs on CPU.
+One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
+
+- **State (35 values):** SoC, buy price now + next 12 h, §14a grid-fee window (low/normal/high),
+  PV and load now + next 6 h (future values with forecast noise), hour and weekday (sin/cos).
+- **Action = operating mode (Betriebsmodus), `Discrete(5)`:**
+
+  | # | Mode | What the battery does this hour |
+  |---|------|---------------------------------|
+  | 0 | HOLD | nothing |
+  | 1 | AUTO (self-consumption, Eigenverbrauch) | charges the PV surplus, discharges exactly the house deficit |
+  | 2 | SAVE_PV | charges the PV surplus, never discharges |
+  | 3 | GRID_HALF | charges max(2.5 kWh, PV surplus) from PV/grid (≤ max power); house deficit from the grid |
+  | 4 | GRID_FULL | the same with 5 kWh |
+
+  No mode ever discharges battery energy into the grid. A safety layer clips every request to the SoC
+  limits (10–95 %) and the 5 kW power limit and reports `clipped`; `info["mode"]` names the mode.
+- **Reward per hour:** −(buy price × import − feed-in price × export) − wear cost × |stored-energy change|.
+  Buy price = day-ahead + markup + §14a grid fee; no feed-in tariff at negative day-ahead prices.
+- **Terminal value (last step), asymmetric:** with ΔE = stored energy at the end − at the start and
+  η = √(round-trip efficiency):
+  - ΔE > 0: reward += ΔE · η · p_min (the day's lowest buy price)
+  - ΔE < 0: reward −= |ΔE| / η · p_mean (the day's mean buy price)
+
+  A surplus is worth only what the energy would cost at the cheapest hour; a deficit costs rebuying it at
+  a typical price. So buying energy just to hold it, or emptying the battery before midnight, never pays.
+- **Net cost** of a day = −(episode return) = bill + wear − terminal value. All strategies are compared on it.
+
+## Baselines
+
+- **Idle:** always HOLD (= household without battery).
+- **SelfConsumption:** always AUTO.
+- **PriceThreshold ("smart price rule"):** GRID_FULL in hours whose buy price ≤ the day's 25 % quantile and
+  where q75 × round-trip efficiency − price > 2 × wear cost; otherwise AUTO. Uses only day-ahead prices,
+  which are known since ~13:00 the day before.
+- **LP optimum (perfect foresight):** PuLP + HiGHS, continuous battery energy, same physics, prices, wear and
+  terminal value; no battery export (like the modes). An upper bound that cannot be reached in reality.
+
+Run `uv run python scripts/evaluate_baselines.py --split val` → `results/tables/baselines_val.csv`.
+
+## Methods
+
+Custom Gymnasium env, PPO/DQN (Stable-Baselines3), own tabular Q-learning, the rule baselines and the LP
+optimum. Everything runs on CPU. Live viewer: `uv run streamlit run app/live_sim.py` → http://localhost:8501.
 
 ## Status
 

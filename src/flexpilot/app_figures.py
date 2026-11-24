@@ -12,7 +12,8 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from flexpilot.app_support import action_label, energy_flows, price_levels
+from flexpilot.app_support import action_label, price_levels
+from flexpilot.env.flows import energy_flows
 
 SOLAR = "#FFC93C"
 BATTERY = "#2ECC71"
@@ -61,7 +62,6 @@ EDGES: list[tuple[str, tuple[float, float], tuple[float, float], str]] = [
     ("grid_house", (7.65, 5.0), (5.95, 5.0), GRID),
     ("grid_battery", (7.95, 4.3), (6.1, 1.95), GRID),
     ("battery_house", (5.0, 1.95), (5.0, 4.05), BATTERY),
-    ("battery_grid", (6.1, 1.65), (7.95, 4.05), EXPORT),
 ]
 
 
@@ -79,7 +79,12 @@ def _node(fig: go.Figure, x: float, y: float, emoji: str, name: str, colour: str
 
 
 def flow_figure(
-    row: dict[str, Any] | None, soc: float, soc_min: float, soc_max: float, hour_label: str = ""
+    row: dict[str, Any] | None,
+    soc: float,
+    soc_min: float,
+    soc_max: float,
+    hour_label: str = "",
+    max_power_kw: float = 5.0,
 ) -> go.Figure:
     """Energy-flow diagram of one played hour (``row`` = env step info) or the idle start state."""
     pv = float(row["pv_kw"]) if row else 0.0
@@ -93,7 +98,7 @@ def flow_figure(
     # Arrows first so the nodes are drawn on top.
     for key, (x0, y0), (x1, y1), colour in EDGES:
         kwh = flows.get(key, 0.0)
-        if key.startswith("battery") and key != "battery_grid":
+        if key.startswith("battery"):
             colour = ORANGE  # discharge
         if kwh <= 0:
             fig.add_shape(type="line", x0=x0, y0=y0, x1=x1, y1=y1,
@@ -133,21 +138,23 @@ def flow_figure(
                        font={"size": 14, "color": INK})  # fmt: skip
 
     # Action label and safety-layer badge (top right).
-    label = action_label(bat) if row else "Ready – press ▶ Play"
+    label = action_label(str(row.get("mode", "")), bat, max_power_kw) if row else "Ready – press ▶ Play"
+    title, _, detail = label.partition(" · ")
+    label_html = f"<b>{title}</b>" + (f"<br>{detail}" if detail else "")
     act_colour = BATTERY if bat > 1e-6 else ORANGE if bat < -1e-6 else MUTED
     fig.add_annotation(
-        x=9.9, y=9.6, xanchor="right", text=f"<b>{label}</b>", showarrow=False,
-        font={"size": 18, "color": "#0B1020" if row else INK}, bgcolor=act_colour if row else PANEL,
+        x=9.9, y=9.0, xanchor="right", text=label_html, showarrow=False,
+        font={"size": 16, "color": "#0B1020" if row else INK}, bgcolor=act_colour if row else PANEL,
         borderpad=8, bordercolor=act_colour, borderwidth=2,
     )  # fmt: skip
     if row and row.get("clipped"):
         fig.add_annotation(
-            x=9.9, y=8.75, xanchor="right", showarrow=False, bgcolor=RED, borderpad=5,
+            x=9.9, y=7.85, xanchor="right", showarrow=False, bgcolor=RED, borderpad=5,
             text=f"⚠ safety layer clipped (requested {row['request_kwh']:+.1f} kWh)",
             font={"size": 12, "color": "white"},
         )  # fmt: skip
     if hour_label:
-        fig.add_annotation(x=0.1, y=9.6, xanchor="left", text=hour_label, showarrow=False,
+        fig.add_annotation(x=0.1, y=9.8, xanchor="left", text=hour_label, showarrow=False,
                            font={"size": 16, "color": MUTED})  # fmt: skip
 
     fig.update_xaxes(range=[0, 10], visible=False)

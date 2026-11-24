@@ -15,11 +15,13 @@ from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import load_hourly
 from flexpilot.env import FlexHomeEnv
 from flexpilot.env.devices import Battery
-from flexpilot.env.flex_home_env import IDLE_ACTION, OBS_SIZE, STEPS_PER_EPISODE
+from flexpilot.env.flex_home_env import HOLD, OBS_SIZE, STEPS_PER_EPISODE, Mode, mode_request, terminal_value
+from flexpilot.env.flows import energy_flows
 from flexpilot.env.prices import buy_price, feed_in_price, grid_fee
 from flexpilot.env.safety import clip_battery_energy
 
-CHARGE_FULL = 4
+GRID_HALF = int(Mode.GRID_HALF)
+GRID_FULL = int(Mode.GRID_FULL)
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +80,7 @@ def test_reset_options_and_episode_length(sample: pd.DataFrame) -> None:
     env = make_env(sample)
     obs, _ = env.reset(seed=0, options={"date": "2024-01-05", "soc": 0.5})
     assert obs[0] == pytest.approx(0.5)
-    steps = run_day(env, [IDLE_ACTION] * STEPS_PER_EPISODE)
+    steps = run_day(env, [HOLD] * STEPS_PER_EPISODE)
     assert [s[2]["hour"] for s in steps] == list(range(24))
     assert {s[2]["date"] for s in steps} == {"2024-01-05"}
     for _ in range(20):
@@ -118,7 +120,7 @@ def test_soc_within_limits_over_200_random_steps(sample: pd.DataFrame, cfg: Hous
 def test_idle_equals_house_without_battery(sample: pd.DataFrame, cfg: HouseholdConfig) -> None:
     env = make_env(sample)
     env.reset(seed=0, options={"date": "2024-01-10", "soc": 0.6})
-    steps = run_day(env, [IDLE_ACTION] * STEPS_PER_EPISODE)
+    steps = run_day(env, [HOLD] * STEPS_PER_EPISODE)
     hist = env.episode_history()
     assert (hist["battery_kwh"] == 0).all() and (hist["battery_grid_kwh"] == 0).all()
     assert (hist["soc"] == 0.6).all()
@@ -146,27 +148,135 @@ def test_energy_balance_every_step(sample: pd.DataFrame) -> None:
             env.reset()
 
 
-def test_terminal_correction_compensates_bought_energy(cfg: HouseholdConfig) -> None:
+def test_terminal_value_of_bought_energy_is_asymmetric(cfg: HouseholdConfig) -> None:
     # Same fee in every §14a window, so the buy price is constant all day.
     flat = {n: dataclasses.replace(getattr(cfg.grid_fee, n), eur_per_kwh=0.05) for n in ("low", "normal", "high")}
     flat_cfg = dataclasses.replace(cfg, grid_fee=dataclasses.replace(cfg.grid_fee, **flat))
     env = FlexHomeEnv(data=synthetic_constant_price(), split="all", config=flat_cfg)
     env.reset(seed=0, options={"date": "2024-01-08", "soc": 0.2})
-    steps = run_day(env, [CHARGE_FULL] * 4 + [IDLE_ACTION] * 20)
+    steps = run_day(env, [GRID_FULL] * 4 + [HOLD] * 20)
     hist = env.episode_history()
     assert hist["soc"].iloc[-1] == pytest.approx(cfg.battery.soc_max)
+    assert list(hist["mode"][:5]) == ["GRID_FULL"] * 4 + ["HOLD"]
 
-    price = 0.1 + cfg.price_markup_eur_per_kwh + 0.05
+    price = 0.1 + cfg.price_markup_eur_per_kwh + 0.05  # flat: p_min == p_mean == price
     bought_kwh = hist["battery_grid_kwh"].sum()
     stored_kwh = hist["battery_kwh"].sum()
     eta = math.sqrt(cfg.battery.efficiency_roundtrip)
     assert stored_kwh == pytest.approx((cfg.battery.soc_max - 0.2) * cfg.battery.capacity_kwh)
     assert stored_kwh == pytest.approx(eta * bought_kwh)
     correction = hist["terminal_correction_eur"].iloc[-1]
-    assert correction == pytest.approx(stored_kwh * price)
-    # Return = only the efficiency loss and the wear; the bought energy itself is compensated.
-    expected_return = -(1 - eta) * price * bought_kwh - cfg.wear_cost_eur_per_kwh * stored_kwh
+    assert correction == pytest.approx(stored_kwh * eta * price)
+    # A stored kWh is credited only at η * p_min: the round-trip loss and the wear remain as a cost.
+    expected_return = -(1 - eta**2) * price * bought_kwh - cfg.wear_cost_eur_per_kwh * stored_kwh
     assert sum(r for _, r, _ in steps) == pytest.approx(expected_return, rel=1e-9)
+    assert expected_return < 0
+
+
+def test_terminal_value_function() -> None:
+    eta = math.sqrt(0.9)
+    assert terminal_value(2.0, eta, p_min=0.2, p_mean=0.3) == pytest.approx(2.0 * eta * 0.2)
+    assert terminal_value(-2.0, eta, p_min=0.2, p_mean=0.3) == pytest.approx(-2.0 / eta * 0.3)
+    assert terminal_value(0.0, eta, 0.2, 0.3) == 0.0
+    # Concave: a surplus kWh is worth less than a missing kWh costs.
+    assert terminal_value(1.0, eta, 0.3, 0.3) < -terminal_value(-1.0, eta, 0.3, 0.3)
+
+
+@pytest.mark.parametrize(
+    ("mode", "pv", "load", "expected"),
+    [
+        (Mode.HOLD, 3.0, 1.0, 0.0),
+        (Mode.AUTO, 3.0, 1.0, 2.0),
+        (Mode.AUTO, 0.2, 1.0, -0.8),
+        (Mode.SAVE_PV, 3.0, 1.0, 2.0),
+        (Mode.SAVE_PV, 0.2, 1.0, 0.0),
+        (Mode.GRID_HALF, 0.0, 1.0, 2.5),
+        (Mode.GRID_HALF, 4.0, 0.5, 3.5),  # PV surplus above 2.5 kWh is taken
+        (Mode.GRID_FULL, 0.0, 1.0, 5.0),
+        (Mode.GRID_FULL, 9.0, 0.5, 5.0),  # capped at max power
+    ],
+)
+def test_mode_request(mode: Mode, pv: float, load: float, expected: float) -> None:
+    assert mode_request(mode, pv, load, max_power_kw=5.0) == pytest.approx(expected)
+
+
+def run_modes(env: FlexHomeEnv, modes: list[int], date: str, soc: float) -> pd.DataFrame:
+    env.reset(seed=0, options={"date": date, "soc": soc})
+    for m in modes:
+        env.step(m)
+    return env.episode_history()
+
+
+def test_auto_never_charges_from_grid_nor_exports_battery(sample: pd.DataFrame) -> None:
+    env = make_env(sample)
+    for date in env.days:
+        for soc in (0.1, 0.5, 0.95):
+            hist = run_modes(env, [Mode.AUTO] * 24, date.isoformat(), soc)
+            for r in hist.to_dict("records"):
+                f = energy_flows(r["pv_kw"], r["load_kw"], r["battery_grid_kwh"])
+                assert f["grid_battery"] == 0.0 and f["battery_grid"] == 0.0
+            # Exact self-consumption: whenever not clipped, the grid exchange is zero.
+            unclipped = hist[~hist["clipped"]]
+            assert ((unclipped["import_kwh"] + unclipped["export_kwh"]) < 1e-9).all()
+
+
+def test_save_pv_never_discharges_and_no_mode_exports_battery(sample: pd.DataFrame) -> None:
+    env = make_env(sample)
+    rng = np.random.default_rng(0)
+    for date in env.days:
+        hist = run_modes(env, [Mode.SAVE_PV] * 24, date.isoformat(), 0.5)
+        assert (hist["battery_grid_kwh"] >= 0).all()
+        hist = run_modes(env, list(rng.integers(0, 5, size=24)), date.isoformat(), float(rng.uniform(0.1, 0.95)))
+        for r in hist.to_dict("records"):
+            assert energy_flows(r["pv_kw"], r["load_kw"], r["battery_grid_kwh"])["battery_grid"] == 0.0
+
+
+def test_grid_modes_charge_requested_amount_unless_clipped(sample: pd.DataFrame, cfg: HouseholdConfig) -> None:
+    env = make_env(sample)
+    p = cfg.battery.max_power_kw
+    for date in env.days[:5]:
+        for mode, frac in ((Mode.GRID_HALF, 0.5), (Mode.GRID_FULL, 1.0)):
+            hist = run_modes(env, [mode] * 24, date.isoformat(), 0.1)
+            expected = np.minimum(np.maximum(frac * p, hist["pv_kw"] - hist["load_kw"]), p)
+            np.testing.assert_allclose(hist["request_kwh"], expected)
+            ok = ~hist["clipped"]
+            assert ok.any() and hist["clipped"].any()  # fills up, then the safety layer clips
+            np.testing.assert_allclose(hist.loc[ok, "battery_grid_kwh"], expected[ok])
+            assert (hist.loc[hist["clipped"], "battery_grid_kwh"] < expected[hist["clipped"]]).all()
+
+
+def test_buying_and_holding_never_pays(sample: pd.DataFrame) -> None:
+    """Grid-charging in any hour and holding the energy to midnight never beats doing nothing."""
+    env = make_env(sample)
+    checked = 0
+    for date in env.days:
+        base = run_modes(env, [HOLD] * 24, date.isoformat(), 0.5)["reward"].sum()
+        assert (env.day_inputs()["buy_price"] > 0).all()
+        for h in range(24):
+            for mode in (GRID_HALF, GRID_FULL):
+                modes = [HOLD] * 24
+                modes[h] = mode
+                hist = run_modes(env, modes, date.isoformat(), 0.5)
+                if hist["pv_kw"].iloc[h] > hist["load_kw"].iloc[h]:
+                    continue  # that would be storing PV, not buying
+                assert hist["reward"].sum() <= base + 1e-12, (date, h, mode)
+                checked += 1
+    assert checked > 500
+
+
+@pytest.mark.parametrize("charge_first", [False, True], ids=["from_start_soc", "after_grid_charging"])
+def test_dumping_at_2300_never_pays(sample: pd.DataFrame, charge_first: bool) -> None:
+    """Emptying the battery into the grid at 23:00 (only possible via step_energy) never pays."""
+    env = make_env(sample)
+    for date in env.days:
+        for soc in (0.5, 0.95):
+            prefix = [GRID_FULL] + [HOLD] * 22 if charge_first else [HOLD] * 23
+            hold = run_modes(env, [*prefix, HOLD], date.isoformat(), soc)["reward"].sum()
+            run_modes(env, prefix, date.isoformat(), soc)
+            env.step_energy(-env.battery.max_power_kw)
+            hist = env.episode_history()
+            assert hist["battery_grid_kwh"].iloc[-1] < 0
+            assert hist["reward"].sum() <= hold + 1e-12, (date, soc)
 
 
 def test_same_seed_same_actions_identical_episode(sample: pd.DataFrame) -> None:
@@ -188,8 +298,8 @@ def test_same_seed_same_actions_identical_episode(sample: pd.DataFrame) -> None:
 def test_info_keys(sample: pd.DataFrame) -> None:
     env = make_env(sample)
     env.reset(seed=0)
-    *_, info = env.step(CHARGE_FULL)
-    required = {"date", "hour", "soc", "action", "battery_kwh", "clipped", "import_kwh", "export_kwh",
+    *_, info = env.step(GRID_FULL)
+    required = {"date", "hour", "soc", "action", "mode", "battery_kwh", "clipped", "import_kwh", "export_kwh",
                 "buy_price", "feed_in_price", "cost_eur", "reward"}  # fmt: skip
     assert required <= set(info)
 

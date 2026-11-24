@@ -1,14 +1,18 @@
 """Gymnasium environment for the flexible household (MDP), Layer A: home battery only.
 
 One episode = one local day (24 steps of 1 h from 00:00 Europe/Berlin). Each hour the agent
-chooses one of 5 battery energies; a safety layer clips it to the feasible range. The reward is
-the negative electricity bill of the hour minus battery wear; at the last step a terminal
-correction values the change of stored energy at the day's mean buy price.
+chooses one of 5 operating modes (Betriebsmodi, see ``Mode``); the mode turns the hour's PV and
+load into a battery energy request, and a safety layer clips it to the SoC and power limits.
+No mode discharges battery energy into the grid. The reward is the negative electricity bill of
+the hour minus battery wear; at the last step an asymmetric terminal value (``terminal_value``)
+prices the change of stored energy: a surplus is worth only what it would cost to buy at the
+day's cheapest hour, a deficit costs as much as rebuying it at the day's mean price.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +28,22 @@ from flexpilot.env.devices import Battery
 from flexpilot.env.prices import WINDOWS, buy_price, feed_in_price, window_index
 from flexpilot.env.safety import clip_battery_energy
 
-ACTION_FRACTIONS: tuple[float, ...] = (-1.0, -0.5, 0.0, 0.5, 1.0)  # x max_power_kw, negative = discharge
-IDLE_ACTION = 2
+
+class Mode(IntEnum):
+    """Battery operating mode = discrete action."""
+
+    HOLD = 0  # battery does nothing
+    AUTO = 1  # self-consumption: charge PV surplus, discharge exactly the house deficit
+    SAVE_PV = 2  # charge PV surplus, never discharge
+    GRID_HALF = 3  # charge max(0.5 * max_power, PV surplus) from grid/PV, no discharge
+    GRID_FULL = 4  # charge max(1.0 * max_power, PV surplus) from grid/PV, no discharge
+
+
+N_MODES = len(Mode)
+HOLD = int(Mode.HOLD)
+IDLE_ACTION = HOLD  # "no battery" reference action
+GRID_CHARGE_FRACTION: dict[Mode, float] = {Mode.GRID_HALF: 0.5, Mode.GRID_FULL: 1.0}  # x max_power_kw
+CONTINUOUS_MODE = "CONTINUOUS"  # info["mode"] for step_energy (LP replay)
 PRICE_SCALE_EUR_KWH = 0.5
 LOAD_SCALE_KW = 5.0
 PRICE_HORIZON_H = 12  # buy price: now + next 12 h
@@ -34,6 +52,38 @@ OBS_CLIP = 3.0
 OBS_SIZE = 1 + (PRICE_HORIZON_H + 1) + len(WINDOWS) + 2 * (POWER_HORIZON_H + 1) + 2 + 2  # = 35
 STEPS_PER_EPISODE = 24
 START_SOC_RANGE = (0.2, 0.8)
+
+
+def mode_request(mode: int | Mode, pv_kwh: float, load_kwh: float, max_power_kw: float) -> float:
+    """Grid-side battery energy (kWh, + = charge) that a mode requests for one hour.
+
+    The request is not yet clipped to SoC / power limits; the safety layer does that and sets
+    ``clipped``. AUTO discharges at most the house deficit, so battery energy never reaches the
+    grid; GRID modes are capped at ``max_power_kw`` here (it is part of their definition).
+    """
+    mode = Mode(int(mode))
+    surplus = pv_kwh - load_kwh
+    if mode == Mode.HOLD:
+        return 0.0
+    if mode == Mode.AUTO:
+        return surplus  # > 0: store surplus; < 0: cover the deficit
+    if mode == Mode.SAVE_PV:
+        return max(surplus, 0.0)
+    target = GRID_CHARGE_FRACTION[mode] * max_power_kw
+    return min(max(target, surplus), max_power_kw)
+
+
+def terminal_value(delta_e_kwh: float, eta: float, p_min: float, p_mean: float) -> float:
+    """Asymmetric value (EUR) of the day's change of stored energy ΔE = E_end - E_start.
+
+    ΔE > 0: worth ΔE * η * p_min (that energy, delivered later, replaces grid energy bought at
+    best at the day's minimum price). ΔE < 0: costs |ΔE| / η * p_mean (it has to be rebought
+    through the charger at a typical price). Since η * p_min <= p_mean / η, buying energy just to
+    hold it, or emptying the battery just before midnight, does not pay off.
+    """
+    if delta_e_kwh >= 0:
+        return delta_e_kwh * eta * p_min
+    return delta_e_kwh / eta * p_mean
 
 
 class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
@@ -77,7 +127,7 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
         midnight = (hours == 0) & np.isin(local.dt.date.to_numpy(), np.array(self.days, dtype=object))
         self._day_start: dict[dt.date, int] = {local.iloc[i].date(): int(i) for i in np.flatnonzero(midnight)}
 
-        self.action_space = spaces.Discrete(len(ACTION_FRACTIONS))
+        self.action_space = spaces.Discrete(N_MODES)
         self.observation_space = spaces.Box(-OBS_CLIP, OBS_CLIP, shape=(OBS_SIZE,), dtype=np.float32)
 
         self.battery = Battery.from_config(self.cfg.battery)
@@ -116,19 +166,22 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
     def step(self, action: int | np.integer) -> tuple[npt.NDArray[np.float32], float, bool, bool, dict[str, Any]]:
         if not self.action_space.contains(action):
             raise ValueError(f"Invalid action {action!r}")
-        request = ACTION_FRACTIONS[int(action)] * self.battery.max_power_kw  # 1-hour step: kW == kWh
-        return self._advance(request, int(action))
+        i = self._start_idx + min(self._t, STEPS_PER_EPISODE - 1)
+        # 1-hour step: kW == kWh.
+        request = mode_request(int(action), self._pv[i], self._load[i], self.battery.max_power_kw)
+        return self._advance(request, int(action), Mode(int(action)).name)
 
     def step_energy(self, request_kwh: float) -> tuple[npt.NDArray[np.float32], float, bool, bool, dict[str, Any]]:
         """Step with a continuous grid-side battery energy (kWh, + = charge) instead of a discrete action.
 
         Not part of the Gymnasium API: used to replay the continuous LP schedule through exactly the
-        same physics, prices and safety layer. ``info["action"]`` is -1.
+        same physics, prices and safety layer. ``info["action"]`` is -1 and ``info["mode"]`` is
+        "CONTINUOUS".
         """
-        return self._advance(float(request_kwh), -1)
+        return self._advance(float(request_kwh), -1, CONTINUOUS_MODE)
 
     def _advance(
-        self, request: float, action: int
+        self, request: float, action: int, mode: str
     ) -> tuple[npt.NDArray[np.float32], float, bool, bool, dict[str, Any]]:
         if self._t >= STEPS_PER_EPISODE:
             raise RuntimeError("Episode is over; call reset()")
@@ -150,8 +203,9 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
         terminated = self._t >= STEPS_PER_EPISODE
         correction = 0.0
         if terminated:
-            day_mean_buy = float(self._buy[self._start_idx : self._start_idx + STEPS_PER_EPISODE].mean())
-            correction = (self.battery.energy_kwh - self._energy_start_kwh) * day_mean_buy
+            day_buy = self._buy[self._start_idx : self._start_idx + STEPS_PER_EPISODE]
+            delta_e = self.battery.energy_kwh - self._energy_start_kwh
+            correction = terminal_value(delta_e, self.battery.eta, float(day_buy.min()), float(day_buy.mean()))
             reward += correction
 
         info: dict[str, Any] = {
@@ -159,6 +213,7 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
             "hour": int(self._hour[i]),
             "soc": soc,
             "action": int(action),
+            "mode": mode,
             "battery_kwh": stored_kwh,
             "clipped": clipped,
             "import_kwh": import_kwh,

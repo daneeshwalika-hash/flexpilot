@@ -16,6 +16,7 @@ from flexpilot.baselines.lp_optimum import LPOptimumPolicy
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import Split, load_hourly
 from flexpilot.env import FlexHomeEnv
+from flexpilot.env.flows import energy_flows
 
 COLUMNS = [
     "date",
@@ -28,6 +29,10 @@ COLUMNS = [
     "battery_throughput_kwh",
     "equivalent_full_cycles",
     "share_import_negative_price",
+    # Sanity checks.
+    "end_soc",
+    "battery_export_kwh",
+    "grid_charge_last_hour_kwh",
 ]
 
 
@@ -55,6 +60,12 @@ def day_metrics(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, Any]:
     Throughput is the stored-energy change |ΔE| summed over the day; equivalent full cycles
     (Vollzyklen) = throughput / (2 * capacity).
     """
+    flows = pd.DataFrame(
+        [
+            energy_flows(p, ld, b)
+            for p, ld, b in zip(hist["pv_kw"], hist["load_kw"], hist["battery_grid_kwh"], strict=True)
+        ]
+    )
     imp = float(hist["import_kwh"].sum())
     neg = float(hist.loc[hist["day_ahead_eur_kwh"] < 0, "import_kwh"].sum())
     throughput = float(hist["battery_kwh"].abs().sum())
@@ -69,6 +80,9 @@ def day_metrics(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, Any]:
         "battery_throughput_kwh": throughput,
         "equivalent_full_cycles": throughput / (2 * capacity_kwh),
         "share_import_negative_price": neg / imp if imp > 0 else 0.0,
+        "end_soc": float(hist["soc"].iloc[-1]),
+        "battery_export_kwh": float(flows["battery_grid"].sum()),
+        "grid_charge_last_hour_kwh": float(flows["grid_battery"].iloc[-1]),
     }
 
 

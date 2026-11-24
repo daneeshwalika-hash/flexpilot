@@ -17,7 +17,7 @@ import pandas as pd
 from flexpilot.data.loaders import PROJECT_ROOT
 from flexpilot.data.splits import load_hourly, split_days
 from flexpilot.env import FlexHomeEnv
-from flexpilot.env.flex_home_env import IDLE_ACTION
+from flexpilot.env.flex_home_env import HOLD
 from flexpilot.eval.plots import plot_episode
 
 FIG_DIR = PROJECT_ROOT / "results" / "figures"
@@ -36,7 +36,7 @@ def run_episode(env: FlexHomeEnv, policy: str, date: dt.date, soc: float, seed: 
     env.action_space.seed(seed)
     terminated = truncated = False
     while not (terminated or truncated):
-        action = env.action_space.sample() if policy == "random" else IDLE_ACTION
+        action = env.action_space.sample() if policy == "random" else HOLD
         _, _, terminated, truncated, _ = env.step(action)
     return env.episode_history()
 

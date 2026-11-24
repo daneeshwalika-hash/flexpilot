@@ -30,6 +30,7 @@ from flexpilot.eval.plots import plot_episode
 TABLE_DIR = PROJECT_ROOT / "results" / "tables"
 FIG_DIR = PROJECT_ROOT / "results" / "figures"
 REFERENCE = "Idle (no battery)"
+LP_NAME = "LP optimum (upper bound)"
 
 
 def summarise(per_day: pd.DataFrame) -> pd.DataFrame:
@@ -72,6 +73,27 @@ def format_table(summary: pd.DataFrame) -> str:
     return out.to_string(index=False)
 
 
+def print_sanity_checks(per_day: pd.DataFrame, env: FlexHomeEnv, roundtrip: float, start_soc: float) -> None:
+    """Checks that the reward design is not exploited (see README, MDP section)."""
+    print("\nSanity checks")
+    lp = per_day[per_day["strategy"] == LP_NAME]
+    print(f"  LP mean end SoC: {lp['end_soc'].mean():.2f} (every day starts at {start_soc:.2f})")
+    print(f"  Days the LP grid-charges in the last hour (23:00): {(lp['grid_charge_last_hour_kwh'] > 1e-6).sum()}"
+          f" of {len(lp)} (total {lp['grid_charge_last_hour_kwh'].sum():.2f} kWh)")  # fmt: skip
+    print("  Battery energy exported to the grid (kWh, all days, must be 0):")
+    for name, g in per_day.groupby("strategy", sort=False):
+        print(f"    {name:<26} {g['battery_export_kwh'].sum():.4f}")
+    # Discharging at 23:00 can only pay off if that hour costs more than p_mean / roundtrip.
+    expensive_23 = 0
+    for day in env.days:
+        env.reset(seed=0, options={"date": day.isoformat(), "soc": 0.5})
+        buy = env.day_inputs()["buy_price"].to_numpy()
+        expensive_23 += int(buy[-1] > buy.mean() / roundtrip)
+    print(
+        f"  Days where 23:00 buy price > p_mean / roundtrip (late discharge could pay): {expensive_23} of {len(env.days)}"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--split", default="val", choices=["train", "val", "test"])
@@ -86,7 +108,7 @@ def main() -> None:
         REFERENCE: IdlePolicy(cfg),
         "SelfConsumption": SelfConsumptionPolicy(cfg),
         "PriceThreshold": PriceThresholdPolicy(cfg),
-        "LP optimum (upper bound)": LPOptimumPolicy(cfg),
+        LP_NAME: LPOptimumPolicy(cfg),
     }
     frames = []
     for name, policy in strategies.items():
@@ -105,6 +127,8 @@ def main() -> None:
         f"Split {args.split}, start SoC {args.start_soc:.2f}. Net cost = bill + wear − value of stored-energy change."
     )
     print(format_table(summary))
+
+    print_sanity_checks(per_day, env, cfg.battery.efficiency_roundtrip, args.start_soc)
 
     best = largest_spread_day(df, env.days)
     env.reset(seed=0, options={"date": best.isoformat(), "soc": args.start_soc})

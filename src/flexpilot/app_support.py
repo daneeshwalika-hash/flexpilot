@@ -5,15 +5,20 @@ No Streamlit imports here, so everything is testable with pytest. The viewer
 
 Policy hooks
 ------------
-Policies that do not exist yet are discovered as soon as their code / model files appear:
+Actions are the env's 5 operating modes (``flexpilot.env.flex_home_env.Mode``): 0 HOLD,
+1 AUTO (self-consumption), 2 SAVE_PV, 3 GRID_HALF, 4 GRID_FULL. ``info["mode"]`` carries the
+mode name; ``mode_labels`` turns it into the viewer's text.
+
+Policies are discovered as soon as their code / model files appear:
 
 * ``flexpilot.baselines.rules.SelfConsumptionPolicy`` and ``PriceThresholdPolicy``: classes
-  constructed with ``(cfg: HouseholdConfig)`` that have ``act(obs, env) -> int``.
-* ``flexpilot.baselines.lp_optimum.LPOptimumPolicy``: same contract (it may plan the whole day
-  in ``reset(env, seed)`` with perfect foresight).
+  constructed with ``(cfg: HouseholdConfig)`` that have ``reset(env, seed)`` and
+  ``act(obs, env) -> int`` (a ``Mode``).
+* ``flexpilot.baselines.lp_optimum.LPOptimumPolicy``: same contract; it plans the whole day in
+  ``reset(env, seed)`` with perfect foresight.
 * Optional for any policy: ``act_kwh(obs, env) -> float`` (continuous grid-side battery energy).
-  If present, the episode is stepped with ``env.step_energy`` instead of ``env.step``, so the
-  continuous LP schedule is replayed exactly.
+  If present, the episode is stepped with ``env.step_energy`` instead of ``env.step`` (mode
+  "CONTINUOUS"), so the continuous LP schedule is replayed exactly.
 * Q-learning: ``results/models/q_table_*.npy`` plus a loader
   ``flexpilot.agents.q_learning.load_q_policy(path) -> Policy``.
 * PPO: ``results/models/ppo_*/best_model.zip`` (Stable-Baselines3, loaded on CPU).
@@ -40,13 +45,19 @@ from flexpilot.config import HouseholdConfig
 from flexpilot.data.loaders import PROJECT_ROOT
 from flexpilot.data.splits import Split
 from flexpilot.env import FlexHomeEnv
-from flexpilot.env.flex_home_env import ACTION_FRACTIONS, IDLE_ACTION, STEPS_PER_EPISODE
+from flexpilot.env.flex_home_env import (
+    CONTINUOUS_MODE,
+    GRID_CHARGE_FRACTION,
+    N_MODES,
+    STEPS_PER_EPISODE,
+    Mode,
+)
+from flexpilot.env.flows import FLOW_EPS_KWH
 from flexpilot.env.prices import WINDOWS, buy_price, feed_in_price, window_index
 
 MODELS_DIR = PROJECT_ROOT / "results" / "models"
 RANDOM = "Random"
 IDLE = "Idle (no battery)"
-FLOW_EPS_KWH = 1e-6
 
 
 # ---------------------------------------------------------------------------------------
@@ -70,17 +81,17 @@ class RandomPolicy:
         self._rng = np.random.default_rng(seed)
 
     def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
-        return int(self._rng.integers(len(ACTION_FRACTIONS)))
+        return int(self._rng.integers(N_MODES))
 
 
 class IdlePolicy:
-    """Never uses the battery: equals the household without a battery (Haushalt ohne Speicher)."""
+    """Always HOLD: equals the household without a battery (Haushalt ohne Speicher)."""
 
     def reset(self, env: FlexHomeEnv, seed: int) -> None:
         return None
 
     def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
-        return IDLE_ACTION
+        return int(Mode.HOLD)
 
 
 class SB3Policy:
@@ -219,42 +230,26 @@ def price_levels(profile: pd.DataFrame) -> list[str]:
 # ---------------------------------------------------------------------------------------
 # Energy flows of one hour
 # ---------------------------------------------------------------------------------------
-def energy_flows(pv: float, load: float, battery_grid_kwh: float) -> dict[str, float]:
-    """Split one hour into directed flows (kWh) between PV, house, battery and grid.
-
-    PV serves the house first, then charges the battery, the rest is exported. A discharging
-    battery serves the remaining house load first, the rest is exported. Sum of grid flows
-    equals the env's import/export.
-    """
-    pv_house = min(pv, load)
-    surplus = pv - pv_house
-    residual = load - pv_house
-    flows = dict.fromkeys(
-        ("pv_house", "pv_battery", "pv_grid", "grid_house", "grid_battery", "battery_house", "battery_grid"),
-        0.0,
-    )
-    flows["pv_house"] = pv_house
-    if battery_grid_kwh >= 0:  # charging (or idle)
-        flows["pv_battery"] = min(surplus, battery_grid_kwh)
-        flows["grid_battery"] = battery_grid_kwh - flows["pv_battery"]
-        flows["pv_grid"] = surplus - flows["pv_battery"]
-        flows["grid_house"] = residual
-    else:
-        discharge = -battery_grid_kwh
-        flows["battery_house"] = min(residual, discharge)
-        flows["battery_grid"] = discharge - flows["battery_house"]
-        flows["grid_house"] = residual - flows["battery_house"]
-        flows["pv_grid"] = surplus
-    return {k: (v if v > FLOW_EPS_KWH else 0.0) for k, v in flows.items()}
+def mode_labels(max_power_kw: float) -> dict[str, str]:
+    """Readable label per ``info["mode"]`` name (grid-charge energies from the config)."""
+    return {
+        Mode.HOLD.name: "Hold",
+        Mode.AUTO.name: "Auto (self-consumption)",
+        Mode.SAVE_PV.name: "Save PV",
+        Mode.GRID_HALF.name: f"Grid charge {GRID_CHARGE_FRACTION[Mode.GRID_HALF] * max_power_kw:g} kWh",
+        Mode.GRID_FULL.name: f"Grid charge {GRID_CHARGE_FRACTION[Mode.GRID_FULL] * max_power_kw:g} kWh",
+        CONTINUOUS_MODE: "LP schedule (continuous)",
+    }
 
 
-def action_label(battery_grid_kwh: float) -> str:
-    """Human-readable label of what the battery actually did this hour."""
+def action_label(mode: str, battery_grid_kwh: float, max_power_kw: float = 5.0) -> str:
+    """Mode label plus what the battery actually did, e.g. "Auto (self-consumption) · discharging 0.4 kWh"."""
+    label = mode_labels(max_power_kw).get(mode, mode)
     if battery_grid_kwh > FLOW_EPS_KWH:
-        return f"Charging {battery_grid_kwh:.1f} kWh"
+        return f"{label} · charging {battery_grid_kwh:.1f} kWh"
     if battery_grid_kwh < -FLOW_EPS_KWH:
-        return f"Discharging {-battery_grid_kwh:.1f} kWh"
-    return "Idle"
+        return f"{label} · discharging {-battery_grid_kwh:.1f} kWh"
+    return f"{label} · battery idle" if mode != Mode.HOLD.name else label
 
 
 # ---------------------------------------------------------------------------------------
