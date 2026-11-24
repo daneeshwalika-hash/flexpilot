@@ -5,7 +5,7 @@ location:
   lon: 8.90
 
 pv_kwp: 10
-pv_performance_ratio: 0.80
+pv_performance_ratio: 0.75  # calibrated: Open-Meteo reanalysis irradiance runs a few % high in Central Europe; 0.75 gives ~1050–1150 kWh/kWp, typical for Stuttgart
 
 battery:
   capacity_kwh: 10
