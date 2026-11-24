@@ -11,6 +11,7 @@ data/processed/*
 # Experiment tracking and run outputs
 mlruns/
 results/runs/
+results/models/
 
 # Caches and build artefacts
 __pycache__/
