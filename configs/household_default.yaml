@@ -16,24 +16,35 @@ battery:
 
 base_load_kwh_per_year: 4500
 feed_in_eur_per_kwh: 0.0786
-price_markup_eur_per_kwh: 0.18  # placeholder: taxes, levies, supplier margin
+# Placeholder: taxes, levies, supplier margin. Contains NO grid fee: the §14a grid fee below is
+# added per hour on top (buy = day-ahead + markup + grid fee), so nothing is double-counted
+# (checked 25.11.2026, markup unchanged).
+price_markup_eur_per_kwh: 0.18
 # Solarspitzengesetz: new PV systems get no feed-in tariff in hours with negative day-ahead price
-no_feed_in_at_negative_price: true  # verify
+no_feed_in_at_negative_price: true  # verified: §51 EEG, PV ≥ 2 kWp, commissioned from 25.02.2025, with smart meter
 wear_cost_eur_per_kwh: 0.02  # battery degradation cost per kWh of stored-energy change
 forecast_noise: 0.10  # std of multiplicative Gaussian noise on future values in the observation
 
-# §14a EnWG time-variable grid fees (hours are 0-23, each hour in exactly one window)
-# ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
+# §14a EnWG Modul 3 time-variable grid fees (zeitvariables Netzentgelt), net, EUR/kWh.
+# Source: Netze BW price sheet 2026 (Preisblatt Netzentgelte 2026), Modul 3, net ct/kWh
+# (3.65 / 9.31 / 11.90 ct/kWh) - verified 25.11.2026
+# Windows are local time (Europe/Berlin), hourly resolution; "hours" are the starting hours
+# 0-23 of each hour, each hour in exactly one window.
+# Modul 3 is only active in the quarters in active_quarters (Q1 + Q4); in Q2/Q3 every hour is
+# charged the standard fee.
+# MODELLING ASSUMPTION: the 2026 windows and fees are applied to all years of the data
+# (2024-2026), so every year is priced with today's grid-fee regime.
 grid_fee:
-  low:
-    eur_per_kwh: 0.03   # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
-    hours: [0, 1, 2, 3, 4, 5, 22, 23]
-  normal:
-    eur_per_kwh: 0.08   # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
-    hours: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21]
-  high:
-    eur_per_kwh: 0.15   # ASSUMPTION – replace with Netze BW §14a Modul 3 price sheet
-    hours: [16, 17, 18, 19, 20]
+  active_quarters: [1, 4]
+  low:  # NT (Niedertarif) 01:00-05:00
+    eur_per_kwh: 0.0365
+    hours: [1, 2, 3, 4]
+  standard:  # ST (Standardtarif) all other hours
+    eur_per_kwh: 0.0931
+    hours: [0, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23]
+  high:  # HT (Hochtarif) 09:00-11:00 and 17:00-20:00
+    eur_per_kwh: 0.1190
+    hours: [9, 10, 17, 18, 19]
 
 ev:
   enabled: false  # Layer B

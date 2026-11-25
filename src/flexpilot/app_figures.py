@@ -28,6 +28,7 @@ PANEL = "#151B2E"
 COMPARE = "#5DADE2"
 
 LEVEL_COLOURS = {"negative": RED, "cheap": BATTERY, "normal": GRID, "expensive": ORANGE}
+FEE_WINDOW_SHORT = {"low": "NT (low)", "standard": "ST", "high": "HT (high)"}  # §14a Modul 3 windows
 FUTURE_OPACITY = 0.22
 FLOW_REF_KWH = 7.0  # flow that gets the maximum arrow width
 FONT = "Inter, Segoe UI, Helvetica, Arial, sans-serif"
@@ -200,13 +201,23 @@ def live_charts(
     )  # fmt: skip
 
     # (a) buy price bars with §14a windows.
-    for name, first, last in _blocks(list(profile["window"])):
-        if name == "normal":
+    # Standard (ST) hours stay unshaded; low (NT) green, high (HT) red. Outside the Modul 3
+    # quarters (Q2/Q3) the whole day is standard.
+    windows = list(profile["window"])
+    for name, first, last in _blocks(windows):
+        if name == "standard":
             continue
         fill = _rgba(BATTERY, 0.09) if name == "low" else _rgba(RED, 0.10)
+        # exclude_empty_subplots=False: the price bars are added after the shading, and plotly
+        # would otherwise silently drop shapes on a subplot that has no trace yet.
         fig.add_vrect(x0=first - 0.5, x1=last + 0.5, fillcolor=fill, line_width=0, layer="below", row=1, col=1,
-                      annotation_text=f"§14a {name}", annotation_position="top left",
+                      exclude_empty_subplots=False,
+                      annotation_text=f"§14a {FEE_WINDOW_SHORT[name]}", annotation_position="top left",
                       annotation_font={"size": 10, "color": BATTERY if name == "low" else RED})  # fmt: skip
+    if set(windows) == {"standard"}:
+        fig.add_annotation(x=0, y=1, xref="x", yref="y domain", xanchor="left", yanchor="top", showarrow=False,
+                           text="§14a Modul 3 inactive this quarter: standard fee all day",
+                           font={"size": 10, "color": MUTED}, row=1, col=1)  # fmt: skip
     levels = price_levels(profile)
     fig.add_bar(
         x=hours, y=profile["buy_price"], row=1, col=1, name="buy price", showlegend=False,

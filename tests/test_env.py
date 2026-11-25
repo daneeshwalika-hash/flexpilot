@@ -17,7 +17,7 @@ from flexpilot.env import FlexHomeEnv
 from flexpilot.env.devices import Battery
 from flexpilot.env.flex_home_env import HOLD, OBS_SIZE, STEPS_PER_EPISODE, Mode, mode_request, terminal_value
 from flexpilot.env.flows import energy_flows
-from flexpilot.env.prices import buy_price, feed_in_price, grid_fee
+from flexpilot.env.prices import WINDOWS, buy_price, feed_in_price, grid_fee, window_index
 from flexpilot.env.safety import clip_battery_energy
 
 GRID_HALF = int(Mode.GRID_HALF)
@@ -95,9 +95,9 @@ def test_observation_bounds_and_layout(sample: pd.DataFrame, cfg: HouseholdConfi
     assert env.observation_space.contains(obs)
     # Without noise the observed price now equals buy price / price scale.
     first = sample[sample["ts_local"].dt.strftime("%Y-%m-%d %H") == "2024-01-14 00"].iloc[0]
-    expected = buy_price([first["price_eur_kwh"]], [0], cfg)[0] / 0.5
+    expected = buy_price([first["price_eur_kwh"]], [0], [1], cfg)[0] / 0.5
     assert obs[1] == pytest.approx(expected, rel=1e-6)
-    assert list(obs[14:17]) == [1.0, 0.0, 0.0]  # 00:00 is in the low window
+    assert list(obs[14:17]) == [0.0, 1.0, 0.0]  # 00:00 in January is standard (NT is 01-05)
     assert obs[31] == pytest.approx(0.0, abs=1e-6) and obs[32] == pytest.approx(1.0)  # hour 0: sin, cos
     assert obs[35] == pytest.approx(0.0)  # delta_soc at the start
     env.step(int(Mode.GRID_FULL))
@@ -131,7 +131,7 @@ def test_idle_equals_house_without_battery(sample: pd.DataFrame, cfg: HouseholdC
 
     day = sample[sample["ts_local"].dt.strftime("%Y-%m-%d") == "2024-01-10"]
     net = (day["load_kw"] - day["pv_kw"]).to_numpy()
-    buy = buy_price(day["price_eur_kwh"], day["ts_local"].dt.hour, cfg)
+    buy = buy_price(day["price_eur_kwh"], day["ts_local"].dt.hour, day["ts_local"].dt.month, cfg)
     feed = feed_in_price(day["price_eur_kwh"], cfg)
     cost_without_battery = float(np.sum(buy * np.maximum(net, 0) - feed * np.maximum(-net, 0)))
     assert hist["cost_eur"].sum() == pytest.approx(cost_without_battery, rel=1e-12)
@@ -154,7 +154,7 @@ def test_energy_balance_every_step(sample: pd.DataFrame) -> None:
 
 def test_terminal_value_of_bought_energy_is_asymmetric(cfg: HouseholdConfig) -> None:
     # Same fee in every §14a window, so the buy price is constant all day.
-    flat = {n: dataclasses.replace(getattr(cfg.grid_fee, n), eur_per_kwh=0.05) for n in ("low", "normal", "high")}
+    flat = {n: dataclasses.replace(getattr(cfg.grid_fee, n), eur_per_kwh=0.05) for n in ("low", "standard", "high")}
     flat_cfg = dataclasses.replace(cfg, grid_fee=dataclasses.replace(cfg.grid_fee, **flat))
     env = FlexHomeEnv(data=synthetic_constant_price(), split="all", config=flat_cfg)
     env.reset(seed=0, options={"date": "2024-01-08", "soc": 0.2})
@@ -337,9 +337,46 @@ def test_battery_apply_efficiency(cfg: HouseholdConfig) -> None:
 
 
 def test_prices(cfg: HouseholdConfig) -> None:
-    assert list(grid_fee([3, 10, 17], cfg)) == [0.03, 0.08, 0.15]
-    buy = buy_price([0.1, -0.05], [17, 3], cfg)
-    assert buy == pytest.approx([0.1 + 0.18 + 0.15, -0.05 + 0.18 + 0.03])
+    # Netze BW §14a Modul 3 (2026): NT 0.0365, ST 0.0931, HT 0.1190 EUR/kWh, active in Q1 + Q4.
+    assert list(grid_fee([3, 10, 17], [1, 1, 1], cfg)) == [0.0365, 0.1190, 0.1190]
+    buy = buy_price([0.1, -0.05], [17, 3], [1, 1], cfg)
+    assert buy == pytest.approx([0.1 + 0.18 + 0.1190, -0.05 + 0.18 + 0.0365])
     assert list(feed_in_price([0.1, -0.01, 0.0], cfg)) == [0.0786, 0.0, 0.0786]
     no_rule = dataclasses.replace(cfg, no_feed_in_at_negative_price=False)
     assert list(feed_in_price([-0.01], no_rule)) == [0.0786]
+
+
+def test_grid_fee_lookup_modul3_windows_and_quarters(cfg: HouseholdConfig) -> None:
+    nt, st, ht = 0.0365, 0.0931, 0.1190
+    # NT at 03:00 in January, HT at 18:00 in November, ST at 18:00 in July (Modul 3 inactive in Q3).
+    assert cfg.grid_fee.fee_for_hour(3, 1) == nt and cfg.grid_fee.window_for(3, 1) == "low"
+    assert cfg.grid_fee.fee_for_hour(18, 11) == ht and cfg.grid_fee.window_for(18, 11) == "high"
+    assert cfg.grid_fee.fee_for_hour(18, 7) == st and cfg.grid_fee.window_for(18, 7) == "standard"
+    # Vectorised lookup agrees and follows the windows hour by hour.
+    assert list(grid_fee([3, 18, 18], [1, 11, 7], cfg)) == [nt, ht, st]
+    jan = window_index(np.arange(24), 1, cfg)
+    assert [WINDOWS[i] for i in jan] == (
+        ["standard"]
+        + ["low"] * 4
+        + ["standard"] * 4
+        + ["high"] * 2
+        + ["standard"] * 6
+        + ["high"] * 3
+        + ["standard"] * 4
+    )
+    for month in (4, 5, 6, 7, 8, 9):  # Q2 / Q3: every hour standard
+        assert set(window_index(np.arange(24), month, cfg)) == {WINDOWS.index("standard")}
+    for month in (1, 2, 3, 10, 11, 12):
+        assert set(window_index(np.arange(24), month, cfg)) == {0, 1, 2}
+
+
+def test_observation_window_one_hot_is_standard_in_summer(cfg: HouseholdConfig) -> None:
+    ts = pd.date_range("2024-07-01", periods=48, freq="h", tz="Europe/Berlin").tz_convert("UTC")
+    data = pd.DataFrame({"ts_utc": ts, "ts_local": ts.tz_convert("Europe/Berlin"), "price_eur_kwh": 0.1,
+                         "temp_c": 20.0, "pv_kw": 0.0, "load_kw": 0.5})  # fmt: skip
+    env = FlexHomeEnv(data=data, split="all", config=cfg)
+    obs, _ = env.reset(seed=0, options={"date": "2024-07-01", "soc": 0.5})
+    for _ in range(24):
+        assert list(obs[14:17]) == [0.0, 1.0, 0.0]
+        obs, *_ = env.step(0)
+    assert env.day_inputs()["buy_price"].to_numpy() == pytest.approx(0.1 + 0.18 + 0.0931)

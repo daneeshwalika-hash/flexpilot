@@ -195,13 +195,14 @@ def day_profile(df: pd.DataFrame, date: dt.date, cfg: HouseholdConfig) -> pd.Dat
     if len(day) != STEPS_PER_EPISODE:
         raise ValueError(f"{date} is not a complete 24-hour day")
     hours = day["ts_local"].dt.hour.to_numpy()
+    months = day["ts_local"].dt.month.to_numpy()
     da = day["price_eur_kwh"].to_numpy(dtype=np.float64)
-    win = window_index(hours, cfg)
+    win = window_index(hours, months, cfg)  # all "standard" outside the §14a active quarters
     return pd.DataFrame(
         {
             "hour": hours,
             "day_ahead_eur_kwh": da,
-            "buy_price": buy_price(da, hours, cfg),
+            "buy_price": buy_price(da, hours, months, cfg),
             "feed_in_price": feed_in_price(da, cfg),
             "window": [WINDOWS[i] for i in win],
             "pv_kw": day["pv_kw"].to_numpy(dtype=np.float64),

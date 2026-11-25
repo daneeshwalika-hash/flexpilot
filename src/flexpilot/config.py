@@ -37,18 +37,38 @@ class FeeWindow:
     hours: tuple[int, ...]
 
 
+FEE_WINDOW_NAMES: tuple[str, ...] = ("low", "standard", "high")  # NT, ST, HT
+
+
+def quarter_of_month(month: int) -> int:
+    """Calendar quarter 1..4 of a month 1..12."""
+    return (int(month) - 1) // 3 + 1
+
+
 @dataclass(frozen=True)
 class GridFee:
-    low: FeeWindow
-    normal: FeeWindow
-    high: FeeWindow
+    """§14a Modul 3 grid fee: low (NT) / standard (ST) / high (HT) windows by local hour.
 
-    def fee_for_hour(self, hour: int) -> float:
-        """Return the grid fee (EUR/kWh) that applies in the given hour of day."""
-        for window in (self.low, self.normal, self.high):
-            if hour % 24 in window.hours:
-                return window.eur_per_kwh
+    The windows apply only in ``active_quarters``; in the other quarters every hour is standard.
+    """
+
+    low: FeeWindow
+    standard: FeeWindow
+    high: FeeWindow
+    active_quarters: tuple[int, ...] = (1, 2, 3, 4)
+
+    def window_for(self, hour: int, month: int) -> str:
+        """Window name ("low", "standard", "high") of a local hour of day in a month 1..12."""
+        if quarter_of_month(month) not in self.active_quarters:
+            return "standard"
+        for name in FEE_WINDOW_NAMES:
+            if hour % 24 in getattr(self, name).hours:
+                return name
         raise ConfigError(f"No grid fee window for hour {hour}")
+
+    def fee_for_hour(self, hour: int, month: int) -> float:
+        """Grid fee (EUR/kWh) that applies in the given local hour of day and month."""
+        return float(getattr(self, self.window_for(hour, month)).eur_per_kwh)
 
 
 @dataclass(frozen=True)
@@ -108,8 +128,12 @@ def _validate(cfg: HouseholdConfig) -> None:
     _require(0.0 < cfg.gamma <= 1.0, "gamma must be in (0, 1]")
     _require(cfg.wear_cost_eur_per_kwh >= 0, "wear_cost_eur_per_kwh must be >= 0")
     _require(0.0 <= cfg.forecast_noise < 1.0, "forecast_noise must be in [0, 1)")
-    hours = sorted(h for w in (cfg.grid_fee.low, cfg.grid_fee.normal, cfg.grid_fee.high) for h in w.hours)
+    hours = sorted(h for w in (cfg.grid_fee.low, cfg.grid_fee.standard, cfg.grid_fee.high) for h in w.hours)
     _require(hours == list(range(24)), "grid_fee windows must cover each hour 0-23 exactly once")
+    q = cfg.grid_fee.active_quarters
+    _require(
+        len(set(q)) == len(q) and set(q) <= {1, 2, 3, 4}, "grid_fee.active_quarters must be distinct values in 1..4"
+    )
 
 
 def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
@@ -130,8 +154,9 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
             price_markup_eur_per_kwh=float(raw["price_markup_eur_per_kwh"]),
             grid_fee=GridFee(
                 low=_fee_window(fee, "low"),
-                normal=_fee_window(fee, "normal"),
+                standard=_fee_window(fee, "standard"),
                 high=_fee_window(fee, "high"),
+                active_quarters=tuple(int(q) for q in fee.get("active_quarters", [1, 2, 3, 4])),
             ),
             ev=OptionalDevice(bool(_section(raw, "ev").get("enabled", False))),
             heat_pump=OptionalDevice(bool(_section(raw, "heat_pump").get("enabled", False))),

@@ -15,7 +15,9 @@ def test_load_default_config() -> None:
     assert cfg.battery.soc_min < cfg.battery.soc_max
     assert cfg.ev.enabled is False and cfg.heat_pump.enabled is False
     assert cfg.seed == 42
-    assert cfg.grid_fee.fee_for_hour(17) == cfg.grid_fee.high.eur_per_kwh
+    assert cfg.grid_fee.fee_for_hour(17, 1) == cfg.grid_fee.high.eur_per_kwh
+    assert cfg.grid_fee.fee_for_hour(17, 7) == cfg.grid_fee.standard.eur_per_kwh  # Q3: Modul 3 inactive
+    assert cfg.grid_fee.active_quarters == (1, 4)
 
 
 def test_soc_min_not_below_soc_max_raises(tmp_path: Path) -> None:
@@ -33,3 +35,12 @@ def test_env_settings_loaded() -> None:
     assert cfg.no_feed_in_at_negative_price is True
     assert cfg.wear_cost_eur_per_kwh == 0.02
     assert cfg.forecast_noise == 0.10
+
+
+def test_invalid_active_quarters_raise(tmp_path: Path) -> None:
+    raw = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+    raw["grid_fee"]["active_quarters"] = [1, 5]
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(ConfigError, match="active_quarters"):
+        load_config(bad)

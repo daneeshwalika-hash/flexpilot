@@ -8,7 +8,7 @@ dynamic day-ahead prices and §14a EnWG time-variable grid fees.
 
 One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
 
-- **State (36 values):** SoC, buy price now + next 12 h, §14a grid-fee window (low/normal/high),
+- **State (36 values):** SoC, buy price now + next 12 h, §14a Modul 3 grid-fee window (low NT / standard ST / high HT; always standard in Q2/Q3),
   PV and load now + next 6 h (future values with forecast noise), hour and weekday (sin/cos), and
   delta_soc = SoC now − SoC at the episode start (−1..1), which makes the terminal value observable.
 - **Action = operating mode (Betriebsmodus), `Discrete(5)`:**
@@ -24,7 +24,11 @@ One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
   No mode ever discharges battery energy into the grid. A safety layer clips every request to the SoC
   limits (10–95 %) and the 5 kW power limit and reports `clipped`; `info["mode"]` names the mode.
 - **Reward per hour:** −(buy price × import − feed-in price × export) − wear cost × |stored-energy change|.
-  Buy price = day-ahead + markup + §14a grid fee; no feed-in tariff at negative day-ahead prices.
+  Buy price = day-ahead + markup (taxes, levies, margin; no grid fee) + §14a grid fee. Grid fee = Netze BW
+  §14a Modul 3 2026 (net): NT 01–05 h 3.65 ct, HT 09–11 h and 17–20 h 11.90 ct, ST otherwise 9.31 ct per kWh,
+  active only in Q1 and Q4 (Q2/Q3: standard all day). Modelling assumption: the 2026 fees and windows are
+  applied to all years of the data (2024–2026). No feed-in tariff at negative day-ahead prices (§51 EEG,
+  Solarspitzengesetz).
 - **Terminal value (last step), asymmetric:** with ΔE = stored energy at the end − at the start and
   η = √(round-trip efficiency):
   - ΔE > 0: reward += ΔE · η · p_min (the day's lowest buy price)

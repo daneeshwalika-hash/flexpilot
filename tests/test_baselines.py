@@ -38,7 +38,7 @@ def env(sample: pd.DataFrame, cfg: HouseholdConfig) -> FlexHomeEnv:
 
 def flat_env(cfg: HouseholdConfig, pv: float = 0.0, load: float = 0.5) -> tuple[FlexHomeEnv, HouseholdConfig]:
     """Constant day-ahead price and the same §14a fee in every window: a flat buy price."""
-    flat = {n: dataclasses.replace(getattr(cfg.grid_fee, n), eur_per_kwh=0.05) for n in ("low", "normal", "high")}
+    flat = {n: dataclasses.replace(getattr(cfg.grid_fee, n), eur_per_kwh=0.05) for n in ("low", "standard", "high")}
     flat_cfg = dataclasses.replace(cfg, grid_fee=dataclasses.replace(cfg.grid_fee, **flat))
     ts = pd.date_range("2024-01-08", periods=48, freq="h", tz="Europe/Berlin").tz_convert("UTC")
     data = pd.DataFrame({"ts_utc": ts, "ts_local": ts.tz_convert("Europe/Berlin"), "price_eur_kwh": 0.1,

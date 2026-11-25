@@ -140,7 +140,7 @@ def test_day_profile_and_levels(sample: pd.DataFrame, cfg: HouseholdConfig) -> N
     hist = run_day(make_env(sample, "train", cfg), IdlePolicy(), DATE, 0.5, seed=0)
     np.testing.assert_allclose(prof["buy_price"], hist["buy_price"], rtol=1e-12)
     np.testing.assert_allclose(prof["pv_kw"], hist["pv_kw"], rtol=1e-12)
-    assert set(prof["window"]) == {"low", "normal", "high"}
+    assert set(prof["window"]) == {"low", "standard", "high"}  # January: Modul 3 active
     levels = price_levels(prof)
     assert len(levels) == 24 and set(levels) <= {"negative", "cheap", "normal", "expensive"}
     assert all((lv == "negative") == (da < 0) for lv, da in zip(levels, prof["day_ahead_eur_kwh"], strict=True))

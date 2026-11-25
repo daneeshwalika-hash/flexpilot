@@ -119,14 +119,16 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
         # Pre-compute per-hour arrays over the WHOLE table so look-ahead can cross day borders.
         local = df["ts_local"]
         hours = local.dt.hour.to_numpy()
+        months = local.dt.month.to_numpy()  # §14a Modul 3 is only active in some quarters
         self._day_ahead = df["price_eur_kwh"].to_numpy(dtype=np.float64)
-        self._buy = buy_price(self._day_ahead, hours, self.cfg)
+        self._buy = buy_price(self._day_ahead, hours, months, self.cfg)
         self._feed = feed_in_price(self._day_ahead, self.cfg)
         self._pv = df["pv_kw"].to_numpy(dtype=np.float64)
         self._load = df["load_kw"].to_numpy(dtype=np.float64)
         self._hour = hours
         self._weekday = local.dt.day_of_week.to_numpy()
-        self._window = window_index(hours, self.cfg)
+        # §14a window one-hot (low/standard/high); always "standard" outside the active quarters.
+        self._window = window_index(hours, months, self.cfg)
         midnight = (hours == 0) & np.isin(local.dt.date.to_numpy(), np.array(self.days, dtype=object))
         self._day_start: dict[dt.date, int] = {local.iloc[i].date(): int(i) for i in np.flatnonzero(midnight)}
 
