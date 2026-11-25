@@ -9,8 +9,11 @@ tabular Q-learning (``flexpilot.eval.evaluate.fixed_val_days``): deterministic a
 SoC 0.5 and reset seed 0 every day (the seed fixes the forecast noise in the observation), so
 ``-best_mean_reward`` is the val net cost EUR/day, directly comparable to the Q-learning curve.
 
-Outputs under ``out_dir`` (default results/models/ppo_seed<seed>/): ``best_model.zip`` (best
-eval), ``final_model.zip``, ``evaluations.npz`` (SB3) and ``train_info.json``.
+Outputs under ``out_dir`` (default results/models/ppo_ent<ent_coef>_seed<seed>/, e.g.
+ppo_ent0.01_seed42/): ``best_model.zip`` (best eval), ``final_model.zip``, ``evaluations.npz``
+(SB3) and ``train_info.json``. The same name is the MLflow and TensorBoard run name. The only
+hyperparameter exposed is the entropy coefficient (``ent_coef``, SB3 default 0.0): it rewards a
+less certain policy and so keeps exploration (Exploration) going.
 """
 
 from __future__ import annotations
@@ -60,9 +63,14 @@ def default_n_envs() -> int:
     return min(8, os.cpu_count() or 1)
 
 
-def model_dir(seed: int, root: Path = MODELS_DIR) -> Path:
-    """results/models/ppo_seed<seed>/ (the viewer discovers ppo_*/best_model.zip)."""
-    return root / f"ppo_seed{seed}"
+def run_name(seed: int, ent_coef: float = 0.0) -> str:
+    """Run / folder name, e.g. "ppo_ent0.0_seed42" or "ppo_ent0.01_seed43"."""
+    return f"ppo_ent{float(ent_coef)}_seed{seed}"
+
+
+def model_dir(seed: int, root: Path = MODELS_DIR, ent_coef: float = 0.0) -> Path:
+    """results/models/ppo_ent<ent_coef>_seed<seed>/ (the viewer discovers ppo_*/best_model.zip)."""
+    return root / run_name(seed, ent_coef)
 
 
 # ---------------------------------------------------------------------------------------
@@ -194,6 +202,7 @@ def train_ppo(
     total_timesteps: int = 50_000,
     n_envs: int | None = None,
     *,
+    ent_coef: float = 0.0,
     data: pd.DataFrame | None = None,
     config: HouseholdConfig | None = None,
     out_dir: str | Path | None = None,
@@ -208,12 +217,14 @@ def train_ppo(
 ) -> PPOTrainResult:
     """Train PPO, keep the best model on the fixed val days, save best and final model.
 
-    ``ppo_kwargs`` overrides SB3 defaults (only used by fast tests; training uses the defaults).
-    MLflow: experiment "flexpilot", run "ppo_seed<seed>" (params, eval curve, timing).
+    ``ent_coef`` is the PPO entropy coefficient (SB3 default 0.0); all other hyperparameters are
+    SB3 defaults. ``ppo_kwargs`` overrides SB3 defaults (only used by fast tests).
+    MLflow: experiment "flexpilot", run ``run_name(seed, ent_coef)`` (params, eval curve, timing).
     """
     cfg = config or load_config()
     n_envs = n_envs or default_n_envs()
-    out = Path(out_dir) if out_dir is not None else model_dir(seed)
+    name = run_name(seed, ent_coef)
+    out = Path(out_dir) if out_dir is not None else model_dir(seed, ent_coef=ent_coef)
     out.mkdir(parents=True, exist_ok=True)
 
     val_dates = fixed_val_days(FlexHomeEnv(data=data, split=val_split, config=cfg), n_val_days)
@@ -227,15 +238,15 @@ def train_ppo(
         device="cpu",
         verbose=verbose,
         tensorboard_log=str(tensorboard_dir) if tensorboard_dir is not None else None,
-        **(ppo_kwargs or {}),
+        **{"ent_coef": ent_coef, **(ppo_kwargs or {})},
     )
-    hp = ppo_hyperparameters(model)
+    hp = ppo_hyperparameters(model)  # includes ent_coef
 
     run_ctx: Any = None
     if use_mlflow:
         setup_mlflow()
-        run_ctx = mlflow.start_run(run_name=f"ppo_seed{seed}")
-        mlflow.log_params({**hp, "algo": "PPO", "seed": seed, "n_envs": n_envs, "total_timesteps": total_timesteps,
+        run_ctx = mlflow.start_run(run_name=name)
+        mlflow.log_params({**hp, "algo": "PPO", "run_name": name, "seed": seed, "n_envs": n_envs, "total_timesteps": total_timesteps,
                            "vec_env": type(train_env.venv).__name__, "vec_normalize": False,
                            "eval_every_steps": eval_every_steps, "n_val_days": len(val_dates),
                            "val_start_soc": VAL_START_SOC, "val_reset_seed": VAL_RESET_SEED,
@@ -258,7 +269,7 @@ def train_ppo(
     )
     try:
         t0 = time.perf_counter()
-        model.learn(total_timesteps=total_timesteps, callback=callback, tb_log_name=f"ppo_seed{seed}")
+        model.learn(total_timesteps=total_timesteps, callback=callback, tb_log_name=name)
         seconds = time.perf_counter() - t0
         final_path = out / "final_model.zip"
         model.save(final_path)

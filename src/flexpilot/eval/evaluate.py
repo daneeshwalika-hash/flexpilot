@@ -20,7 +20,11 @@ from flexpilot.baselines.lp_optimum import LPOptimumPolicy
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import Split, load_hourly
 from flexpilot.env import FlexHomeEnv
-from flexpilot.env.flows import energy_flows
+from flexpilot.env.flows import FLOW_EPS_KWH, energy_flows
+from flexpilot.env.prices import WINDOWS, window_index
+
+# §14a Modul 3 window labels as used in the docs (Niedertarif / Standardtarif / Hochtarif).
+WINDOW_LABELS: dict[str, str] = {"low": "NT", "standard": "ST", "high": "HT"}
 
 COLUMNS = [
     "date",
@@ -145,3 +149,52 @@ def evaluate(
         for d in days
     ]
     return pd.DataFrame(rows, columns=COLUMNS)
+
+
+def evaluate_with_hours(
+    policy_or_lp: Any, env: FlexHomeEnv, start_soc: float = 0.5, seed: int = 0, dates: list[dt.date] | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Like ``evaluate`` (same days, SoC, seed), but also returns every played hour.
+
+    Returns (per-day COLUMNS metrics, hourly env history of all days stacked).
+    """
+    policy = as_policy(policy_or_lp, env.cfg)
+    days = list(dates) if dates is not None else env.days
+    hists = [run_episode(env, policy, d.isoformat(), start_soc, seed) for d in days]
+    per_day = pd.DataFrame([day_metrics(h, env.cfg.battery.capacity_kwh) for h in hists], columns=COLUMNS)
+    return per_day, pd.concat(hists, ignore_index=True)
+
+
+def grid_charge_stats(hourly: pd.DataFrame, cfg: HouseholdConfig) -> dict[str, float]:
+    """Grid charging (Netzladung) of the battery, overall and per §14a window (NT / ST / HT).
+
+    An hour counts as a grid-charge hour only if energy really flowed from the grid into the
+    battery (grid -> battery > FLOW_EPS_KWH): a GRID mode clipped to zero at full SoC, or one
+    that only stores PV surplus, does not count. For the discrete env modes this is exactly
+    "GRID_HALF / GRID_FULL hours that charged from the grid".
+
+    Returns grid_charge_kwh_day (grid -> battery energy per day), grid_charge_share_all and
+    grid_charge_share_<NT|ST|HT> (share of all hours of that window), and hours_<NT|ST|HT>.
+    """
+    grid_kwh = pd.Series(
+        [
+            energy_flows(p, ld, b)["grid_battery"]
+            for p, ld, b in zip(hourly["pv_kw"], hourly["load_kw"], hourly["battery_grid_kwh"], strict=True)
+        ],
+        index=hourly.index,
+    )
+    charged = grid_kwh > FLOW_EPS_KWH
+    months = pd.to_datetime(hourly["date"]).dt.month.to_numpy()
+    window = pd.Series(
+        [WINDOW_LABELS[WINDOWS[i]] for i in window_index(hourly["hour"].to_numpy(), months, cfg)],
+        index=hourly.index,
+    )
+    out: dict[str, float] = {
+        "grid_charge_kwh_day": float(grid_kwh.sum() / hourly["date"].nunique()),
+        "grid_charge_share_all": float(charged.mean()),
+    }
+    for label in WINDOW_LABELS.values():
+        in_window = window == label
+        out[f"hours_{label}"] = float(in_window.sum())
+        out[f"grid_charge_share_{label}"] = float(charged[in_window].mean()) if in_window.any() else float("nan")
+    return out

@@ -3,11 +3,13 @@
 Usage:
     uv run python scripts/train_ppo.py --seed 42 --total-timesteps 50000
     uv run python scripts/train_ppo.py --seed 42 --total-timesteps 1000000 --n-envs 8
+    uv run python scripts/train_ppo.py --seed 43 --total-timesteps 500000 --ent-coef 0.01
 
-Default SB3 PPO hyperparameters, n_envs subprocess envs (default min(8, CPU count)), EvalCallback
-every 20k total steps on the 30 fixed val days of the Q-learning (deterministic, start SoC 0.5).
-Saves results/models/ppo_seed<seed>/best_model.zip and final_model.zip, logs to MLflow
-(experiment "flexpilot", run "ppo_seed<seed>") and TensorBoard (results/runs/;
+Default SB3 PPO hyperparameters except --ent-coef (entropy coefficient, default 0.0 = SB3
+default), n_envs subprocess envs (default min(8, CPU count)), EvalCallback every 20k total steps
+on the 30 fixed val days of the Q-learning (deterministic, start SoC 0.5).
+Saves results/models/ppo_ent<ent_coef>_seed<seed>/best_model.zip and final_model.zip, logs to
+MLflow (experiment "flexpilot", run "ppo_ent<ent_coef>_seed<seed>") and TensorBoard (results/runs/;
 ``uv run tensorboard --logdir results/runs``). With --speed-notes the measured speed and time
 estimates for longer runs are written to results/notes/speed.md.
 """
@@ -21,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from flexpilot.agents.train_ppo import PPOTrainResult, default_n_envs, train_ppo
+from flexpilot.agents.train_ppo import PPOTrainResult, default_n_envs, run_name, train_ppo
 from flexpilot.config import load_config
 from flexpilot.data.loaders import PROJECT_ROOT
 from flexpilot.data.splits import load_hourly
@@ -69,15 +71,18 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--total-timesteps", type=int, default=50_000)
     parser.add_argument("--n-envs", type=int, default=default_n_envs(), help="default: min(8, CPU count)")
+    parser.add_argument("--ent-coef", type=float, default=0.0, help="PPO entropy coefficient (default 0.0 = SB3)")
     parser.add_argument("--no-mlflow", action="store_true", help="skip MLflow logging")
     parser.add_argument("--speed-notes", action="store_true", help=f"write speed and estimates to {NOTES_PATH}")
     args = parser.parse_args()
 
     nproc = os.cpu_count() or 1
-    print(f"nproc = {nproc}, n_envs = {args.n_envs}, seed = {args.seed}, total_timesteps = {args.total_timesteps:,}")
+    print(f"nproc = {nproc}, n_envs = {args.n_envs}, seed = {args.seed}, total_timesteps = {args.total_timesteps:,}, "
+          f"ent_coef = {args.ent_coef} -> {run_name(args.seed, args.ent_coef)}")  # fmt: skip
     cfg = load_config()
     df = load_hourly()
-    res = train_ppo(args.seed, args.total_timesteps, args.n_envs, data=df, config=cfg, use_mlflow=not args.no_mlflow)
+    res = train_ppo(args.seed, args.total_timesteps, args.n_envs, ent_coef=args.ent_coef, data=df, config=cfg,
+                    use_mlflow=not args.no_mlflow)  # fmt: skip
 
     # Cross-check: replay the best model on the same 30 fixed val days through evaluate().
     val_env = FlexHomeEnv(data=df, split="val", config=cfg)

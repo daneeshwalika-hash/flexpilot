@@ -12,7 +12,7 @@ import pytest
 from gymnasium import spaces
 from stable_baselines3 import PPO
 
-from flexpilot.agents.train_ppo import FixedDaysEnv, PPOTrainResult, default_n_envs, model_dir, train_ppo
+from flexpilot.agents.train_ppo import FixedDaysEnv, PPOTrainResult, default_n_envs, model_dir, run_name, train_ppo
 from flexpilot.app_support import SB3Policy, discover_policies, make_env, run_day
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import load_hourly
@@ -45,7 +45,8 @@ def trained(
         n_envs=2,
         data=sample,
         config=cfg,
-        out_dir=model_dir(7, root),
+        ent_coef=0.01,
+        out_dir=model_dir(7, root, ent_coef=0.01),
         tensorboard_dir=root / "runs",
         eval_every_steps=1_000,
         val_split="train",  # the sample has no val days
@@ -60,13 +61,14 @@ def test_short_run_finishes_and_saves_models(trained: tuple[PPOTrainResult, Path
     res, root = trained
     assert res.num_timesteps >= 2_000
     assert res.steps_per_second > 0
-    assert Path(res.best_model_path) == root / "ppo_seed7" / "best_model.zip"
+    assert Path(res.best_model_path) == root / "ppo_ent0.01_seed7" / "best_model.zip"
     for name in ("best_model.zip", "final_model.zip", "train_info.json"):
-        assert (root / "ppo_seed7" / name).exists()
+        assert (root / "ppo_ent0.01_seed7" / name).exists()
     assert [step for step, _ in res.curve] == [1_000, 2_000]
     assert res.best_val_net_cost_eur_day == pytest.approx(min(c for _, c in res.curve))
     assert res.hyperparameters["device"] == "cpu" and res.hyperparameters["n_epochs"] == 10  # SB3 default
-    assert list((root / "runs").glob("ppo_seed7_*/events.out.tfevents.*"))  # TensorBoard log
+    assert res.hyperparameters["ent_coef"] == 0.01  # passed through to SB3
+    assert list((root / "runs").glob("ppo_ent0.01_seed7_*/events.out.tfevents.*"))  # TensorBoard log
 
 
 def test_saved_model_loads_and_acts_in_action_space(
@@ -103,8 +105,8 @@ def test_viewer_discovers_trained_ppo_and_plays_a_day(
 ) -> None:
     _, root = trained
     specs = discover_policies(root)
-    assert "PPO (seed7)" in specs
-    policy = specs["PPO (seed7)"].factory(cfg)
+    assert "PPO (ent0.01_seed7)" in specs
+    policy = specs["PPO (ent0.01_seed7)"].factory(cfg)
     assert isinstance(policy, SB3Policy)
     env = make_env(sample, "train", cfg)
     hist = run_day(env, policy, env.days[0], 0.5, seed=0)
@@ -136,3 +138,9 @@ def test_fixed_val_days_are_spread_and_stable(sample: pd.DataFrame, cfg: Househo
 
 def test_default_n_envs_is_capped_at_8() -> None:
     assert 1 <= default_n_envs() <= 8
+
+
+def test_run_name_and_model_dir(tmp_path: Path) -> None:
+    assert run_name(42) == "ppo_ent0.0_seed42"
+    assert run_name(43, 0.01) == "ppo_ent0.01_seed43"
+    assert model_dir(44, tmp_path, ent_coef=0.01) == tmp_path / "ppo_ent0.01_seed44"
