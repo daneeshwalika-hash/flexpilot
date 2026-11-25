@@ -1,5 +1,6 @@
-strategy,days,bill_eur_day,net_cost_eur_day,net_cost_std,savings_eur_day,savings_pct,cycles_day,import_kwh_day,share_import_negative_price
-Idle (no battery),91,1.8247,1.8247,1.1874,0.0000,0.0000,0.0000,7.8381,0.0130
-SelfConsumption,91,-0.3119,0.5182,1.6381,1.3065,70.0372,0.6629,0.8522,0.0000
-PriceThreshold,91,0.9766,1.2030,1.2731,0.6217,33.3282,0.7217,6.7021,0.0004
-LP optimum (upper bound),91,0.1455,0.3058,1.4363,1.5190,81.4253,0.6542,2.7042,0.0180
+strategy,days,bill_eur_day,net_cost_eur_day,net_cost_std,savings_eur_day,savings_pct,cycles_day,import_kwh_day,share_import_negative_price,optimality_gap,diff_vs_sc_mean,diff_vs_sc_std,days_better_than_sc,days_worse_than_sc,days_equal_to_sc
+Idle (no battery),91,1.8247,1.8247,1.1874,0.0000,0.0000,0.0000,7.8381,0.0130,7.1500,1.3065,0.6288,8,83,0
+SelfConsumption,91,-0.3119,0.5182,1.6381,1.3065,70.0372,0.6629,0.8522,0.0000,1.0000,0.0000,0.0000,0,0,91
+PriceThreshold,91,0.9766,1.2030,1.2731,0.6217,33.3282,0.7217,6.7021,0.0004,4.2235,0.6848,0.7008,12,61,18
+Q-learning (seed 42),91,0.1924,0.5210,1.6829,1.3037,69.8856,0.6494,2.3977,0.0164,1.0133,0.0028,0.1221,50,39,2
+LP optimum (upper bound),91,0.1455,0.3058,1.4363,1.5190,81.4253,0.6542,2.7042,0.0180,0.0000,-0.2124,0.2381,89,0,2

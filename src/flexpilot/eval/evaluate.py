@@ -12,6 +12,7 @@ from typing import Any
 
 import pandas as pd
 
+from flexpilot.agents.q_learning import QLearningAgent
 from flexpilot.baselines.lp_optimum import LPOptimumPolicy
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import Split, load_hourly
@@ -99,7 +100,8 @@ def evaluate(
 ) -> pd.DataFrame:
     """One row per day of ``split`` (first ``n_days`` days if given) with the COLUMNS metrics.
 
-    ``policy_or_lp`` is a policy object or the string "lp" for the perfect-foresight optimum.
+    ``policy_or_lp`` is a policy object, a ``QLearningAgent`` (played greedily) or the string
+    "lp" for the perfect-foresight optimum.
     """
     cfg = config or (env.cfg if env is not None else load_config())
     if env is None:
@@ -108,6 +110,8 @@ def evaluate(
         if policy_or_lp.lower() != "lp":
             raise ValueError(f"Unknown policy {policy_or_lp!r}; pass a policy object or 'lp'")
         policy_or_lp = LPOptimumPolicy(cfg)
+    elif isinstance(policy_or_lp, QLearningAgent):
+        policy_or_lp = policy_or_lp.as_policy()  # greedy Q-table policy
     days = env.days if n_days is None else env.days[:n_days]
     rows = [
         day_metrics(run_episode(env, policy_or_lp, d.isoformat(), start_soc, seed), cfg.battery.capacity_kwh)

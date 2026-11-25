@@ -65,13 +65,13 @@ def test_discovery_finds_rule_baselines_and_lp(tmp_path: Path, sample: pd.DataFr
     assert hist["cum_cost_eur"].iloc[-1] == pytest.approx(lp_policy.result.cost_eur, abs=1e-6)
 
 
-def test_discovery_ignores_q_table_without_loader_and_finds_ppo_files(tmp_path: Path) -> None:
+def test_discovery_finds_q_table_and_ppo_files(tmp_path: Path) -> None:
     np.save(tmp_path / "q_table_v1.npy", np.zeros((2, 5)))
     (tmp_path / "ppo_run1").mkdir()
     (tmp_path / "ppo_run1" / "best_model.zip").write_bytes(b"")
     specs = discover_policies(tmp_path)
     assert "PPO (run1)" in specs  # discovered from the file; loaded only when played
-    assert not any(k.startswith("Q-learning") for k in specs)  # no load_q_policy hook yet
+    assert "Q-learning (v1)" in specs  # via flexpilot.agents.q_learning.load_q_policy
 
 
 @pytest.mark.parametrize("policy", [RandomPolicy(), IdlePolicy()], ids=["random", "idle"])
