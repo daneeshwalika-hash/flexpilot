@@ -80,7 +80,7 @@ def train_seed(
 
     with mlflow.start_run(run_name=f"q_learning_seed{seed}"):
         mlflow.log_params({**agent.hyperparameters(), "eval_every": eval_every, "n_val_days": len(val_dates),
-                           "val_start_soc": START_SOC, "state": "soc10 x price3 x hour6 x pv2"})  # fmt: skip
+                           "val_start_soc": START_SOC, "state": "soc10 x price3 x hour6 x pv2 (+ rel_soc3 in block 5) = 480"})  # fmt: skip
 
         def on_eval(episode: int, cost: float) -> None:
             mlflow.log_metric("val_net_cost_eur_day", cost, step=episode)

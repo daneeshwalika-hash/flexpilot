@@ -9,10 +9,24 @@ The noisy, normalised observation vector is NOT used.
     price_level  0..2  0 low (<= day's 25 % quantile), 2 high (>= 75 % quantile), else 1 mid
     hour_block   0..5  hour // 4 (00-03, 04-07, ..., 20-23)
     pv_surplus   0..1  1 if pv > load else 0
+    rel_soc      0..2  ONLY in hour block 5 (20-24 h): SoC relative to the episode start,
+                       0 below start - 5 pp, 1 around start, 2 above start + 5 pp
 
-    state_id = ((soc_bin * 3 + price_level) * 6 + hour_block) * 2 + pv_surplus   in 0..359
+The terminal value prices the stored-energy change since 00:00, so in the last block the agent
+must know whether it is above or below its start SoC (otherwise e.g. "keep the battery full"
+and "keep it as it was" look like the same state). Index formula (480 states):
 
-Actions: the env's 5 operating modes (HOLD, AUTO, SAVE_PV, GRID_HALF, GRID_FULL).
+    base     = ((soc_bin * 3 + price_level) * 6 + hour_block) * 2 + pv_surplus      0..359
+    state_id = base                                   blocks 0-4, and block 5 with rel_soc 1
+    state_id = 360 + 60 * (rel_soc // 2)              block 5 with rel_soc 0 -> 360..419,
+               + (soc_bin * 3 + price_level) * 2 + pv_surplus       rel_soc 2 -> 420..479
+
+i.e. the original 360 states are unchanged ("around start" in block 5 reuses them) and block 5
+gets 2 x 60 extra states.
+
+Actions: the env's 5 operating modes (HOLD, AUTO, SAVE_PV, GRID_HALF, GRID_FULL). Greedy
+actions consider only (state, action) pairs visited during training; a state never visited
+falls back to AUTO (self-consumption).
 
 Update rule (Q-Lernregel, off-policy TD control):
 
@@ -24,6 +38,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,15 +47,22 @@ import numpy as np
 import numpy.typing as npt
 
 from flexpilot.env import FlexHomeEnv
-from flexpilot.env.flex_home_env import N_MODES, STEPS_PER_EPISODE
+from flexpilot.env.flex_home_env import N_MODES, STEPS_PER_EPISODE, Mode
 
 N_SOC_BINS = 10
 N_PRICE_LEVELS = 3
 N_HOUR_BLOCKS = 6
 N_PV_STATES = 2
-N_STATES = N_SOC_BINS * N_PRICE_LEVELS * N_HOUR_BLOCKS * N_PV_STATES  # = 360
+N_BASE_STATES = N_SOC_BINS * N_PRICE_LEVELS * N_HOUR_BLOCKS * N_PV_STATES  # = 360
+LAST_BLOCK = N_HOUR_BLOCKS - 1  # 20-24 h, where rel_soc is used
+N_REL_SOC = 3
+REL_AROUND = 1
+N_LAST_BLOCK_SUB = N_SOC_BINS * N_PRICE_LEVELS * N_PV_STATES  # = 60 states per rel_soc level
+N_STATES = N_BASE_STATES + (N_REL_SOC - 1) * N_LAST_BLOCK_SUB  # = 480
+REL_SOC_BAND = 0.05  # +-5 percentage points around the start SoC
 HOURS_PER_BLOCK = 24 // N_HOUR_BLOCKS
 PRICE_QUANTILES = (0.25, 0.75)
+FALLBACK_ACTION = int(Mode.AUTO)  # greedy action in a state never visited
 
 
 # ---------------------------------------------------------------------------------------
@@ -66,20 +88,43 @@ def hour_block(hour: int) -> int:
     return int(hour) // HOURS_PER_BLOCK
 
 
-def state_id(soc_b: int, price_l: int, hour_b: int, pv_surplus: int) -> int:
-    """Flat state index ((soc_b * 3 + price_l) * 6 + hour_b) * 2 + pv_surplus, in 0..359."""
-    if not (0 <= soc_b < N_SOC_BINS and 0 <= price_l < N_PRICE_LEVELS
-            and 0 <= hour_b < N_HOUR_BLOCKS and 0 <= pv_surplus < N_PV_STATES):  # fmt: skip
-        raise ValueError(f"state part out of range: {(soc_b, price_l, hour_b, pv_surplus)}")
-    return ((soc_b * N_PRICE_LEVELS + price_l) * N_HOUR_BLOCKS + hour_b) * N_PV_STATES + pv_surplus
+def rel_soc_level(delta_soc: float, band: float = REL_SOC_BAND) -> int:
+    """0 below start - band, 2 above start + band, otherwise 1 (around the start SoC)."""
+    if delta_soc < -band:
+        return 0
+    if delta_soc > band:
+        return 2
+    return REL_AROUND
 
 
-def decode_state(sid: int) -> tuple[int, int, int, int]:
-    """Inverse of ``state_id``: (soc_bin, price_level, hour_block, pv_surplus)."""
-    sid, pv = divmod(int(sid), N_PV_STATES)
+def state_id(soc_b: int, price_l: int, hour_b: int, pv_surplus: int, rel_soc: int = REL_AROUND) -> int:
+    """Flat state index 0..479 (formula in the module docstring); rel_soc only matters in block 5."""
+    if not (0 <= soc_b < N_SOC_BINS and 0 <= price_l < N_PRICE_LEVELS and 0 <= hour_b < N_HOUR_BLOCKS
+            and 0 <= pv_surplus < N_PV_STATES and 0 <= rel_soc < N_REL_SOC):  # fmt: skip
+        raise ValueError(f"state part out of range: {(soc_b, price_l, hour_b, pv_surplus, rel_soc)}")
+    if hour_b != LAST_BLOCK or rel_soc == REL_AROUND:
+        return ((soc_b * N_PRICE_LEVELS + price_l) * N_HOUR_BLOCKS + hour_b) * N_PV_STATES + pv_surplus
+    offset = N_BASE_STATES + N_LAST_BLOCK_SUB * (rel_soc // 2)
+    return offset + (soc_b * N_PRICE_LEVELS + price_l) * N_PV_STATES + pv_surplus
+
+
+def decode_state(sid: int) -> tuple[int, int, int, int, int]:
+    """Inverse of ``state_id``: (soc_bin, price_level, hour_block, pv_surplus, rel_soc).
+
+    rel_soc is 1 (around start) for every base state, including blocks 0-4 where it is unused.
+    """
+    sid = int(sid)
+    if not 0 <= sid < N_STATES:
+        raise ValueError(f"state id {sid} out of range 0..{N_STATES - 1}")
+    if sid >= N_BASE_STATES:
+        rel_idx, sub = divmod(sid - N_BASE_STATES, N_LAST_BLOCK_SUB)
+        rest, pv = divmod(sub, N_PV_STATES)
+        sb, pl = divmod(rest, N_PRICE_LEVELS)
+        return sb, pl, LAST_BLOCK, pv, 2 * rel_idx
+    sid, pv = divmod(sid, N_PV_STATES)
     sid, hb = divmod(sid, N_HOUR_BLOCKS)
     sb, pl = divmod(sid, N_PRICE_LEVELS)
-    return sb, pl, hb, pv
+    return sb, pl, hb, pv, REL_AROUND
 
 
 class Discretiser:
@@ -106,6 +151,7 @@ class Discretiser:
             price_level(now["buy_price"], lo, hi),
             hour_block(int(now["hour"])),
             int(now["pv_kw"] > now["load_kw"]),
+            rel_soc_level(env.delta_soc),
         )
 
 
@@ -170,8 +216,15 @@ class QLearningAgent:
         self.epsilon = self.epsilon_at(episode)
 
     def greedy(self, s: int) -> int:
-        """Best action; np.argmax breaks ties by the lowest action index (deterministic)."""
-        return int(np.argmax(self.q[s]))
+        """Best action among those visited in state s (Q = 0 of a never-tried action is not an estimate).
+
+        If no action was visited in s, fall back to AUTO. np.argmax breaks ties by the lowest
+        action index (deterministic).
+        """
+        visited = self.visits[s] > 0
+        if not visited.any():
+            return FALLBACK_ACTION
+        return int(np.argmax(np.where(visited, self.q[s], -np.inf)))
 
     def act(self, s: int, greedy: bool = False) -> int:
         if not greedy and self.rng.random() < self.epsilon:
@@ -208,7 +261,14 @@ class QLearningAgent:
         self.q = q.astype(np.float64)
         self.n_states, self.n_actions = q.shape
         vp = self.visits_path(path)
-        self.visits = np.load(vp) if vp.exists() else np.zeros_like(q, dtype=np.int64)
+        if vp.exists():
+            self.visits = np.load(vp)
+        else:
+            # Without visit counts every greedy action would be the AUTO fallback.
+            warnings.warn(f"{vp} not found: greedy actions fall back to AUTO everywhere", stacklevel=2)
+            self.visits = np.zeros_like(q, dtype=np.int64)
+        if self.visits.shape != q.shape:
+            raise ValueError(f"{vp}: visit table shape {self.visits.shape} != Q-table shape {q.shape}")
         return self
 
     def unvisited_state_share(self) -> float:
@@ -226,6 +286,10 @@ class QPolicy:
     """Greedy Q-table policy with ``reset(env, seed)`` and ``act(obs, env) -> int``."""
 
     def __init__(self, agent: QLearningAgent, discretiser: Discretiser | None = None) -> None:
+        if agent.q.shape != (N_STATES, N_MODES):
+            raise ValueError(
+                f"Q-table shape {agent.q.shape} != {(N_STATES, N_MODES)}: retrain with the current state space"
+            )
         self.agent = agent
         self.discretiser = discretiser or Discretiser()
 

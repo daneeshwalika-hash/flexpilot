@@ -6,7 +6,9 @@ load into a battery energy request, and a safety layer clips it to the SoC and p
 No mode discharges battery energy into the grid. The reward is the negative electricity bill of
 the hour minus battery wear; at the last step an asymmetric terminal value (``terminal_value``)
 prices the change of stored energy: a surplus is worth only what it would cost to buy at the
-day's cheapest hour, a deficit costs as much as rebuying it at the day's mean price.
+day's cheapest hour, a deficit costs as much as rebuying it at the day's mean price. So that
+this end-of-day value is observable, the last observation entry is delta_soc = SoC now - SoC at
+the episode start (range -1..1).
 """
 
 from __future__ import annotations
@@ -49,7 +51,8 @@ LOAD_SCALE_KW = 5.0
 PRICE_HORIZON_H = 12  # buy price: now + next 12 h
 POWER_HORIZON_H = 6  # PV and load: now + next 6 h
 OBS_CLIP = 3.0
-OBS_SIZE = 1 + (PRICE_HORIZON_H + 1) + len(WINDOWS) + 2 * (POWER_HORIZON_H + 1) + 2 + 2  # = 35
+# SoC, prices, window one-hot, PV + load, hour sin/cos, weekday sin/cos, delta_soc
+OBS_SIZE = 1 + (PRICE_HORIZON_H + 1) + len(WINDOWS) + 2 * (POWER_HORIZON_H + 1) + 2 + 2 + 1  # = 36
 STEPS_PER_EPISODE = 24
 START_SOC_RANGE = (0.2, 0.8)
 
@@ -265,6 +268,8 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
                 self._lookahead(self._load, idx, POWER_HORIZON_H) / LOAD_SCALE_KW,
                 [np.sin(2 * np.pi * hour / 24), np.cos(2 * np.pi * hour / 24)],
                 [np.sin(2 * np.pi * weekday / 7), np.cos(2 * np.pi * weekday / 7)],
+                # Makes the terminal value observable: it depends on SoC now vs SoC at the start.
+                [self.delta_soc],
             ]
         )
         return np.clip(obs, -OBS_CLIP, OBS_CLIP).astype(np.float32)
@@ -281,6 +286,16 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
     def t(self) -> int:
         """Steps played in the current episode (= hour index of the next step)."""
         return self._t
+
+    @property
+    def start_soc(self) -> float:
+        """SoC at the start (00:00) of the current episode."""
+        return self._energy_start_kwh / self.battery.capacity_kwh
+
+    @property
+    def delta_soc(self) -> float:
+        """SoC now minus SoC at the episode start (-1..1); the terminal value depends on it."""
+        return self.battery.soc - self.start_soc
 
     def current_inputs(self) -> dict[str, float]:
         """Measured values of the hour about to be played: PV and load (kW), SoC, buy price."""

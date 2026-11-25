@@ -65,14 +65,14 @@ def synthetic_constant_price(days: int = 2, price: float = 0.1) -> pd.DataFrame:
 def test_check_env_passes(sample: pd.DataFrame) -> None:
     env = make_env(sample)
     check_env(env, skip_render_check=True)
-    assert env.observation_space.shape == (OBS_SIZE,) == (35,)
+    assert env.observation_space.shape == (OBS_SIZE,) == (36,)
     assert env.action_space.n == 5
 
 
 def test_registered_env(sample: pd.DataFrame) -> None:
     env = gym.make("FlexHomeEnv-v0", data=sample, split="train")
     obs, info = env.reset(seed=1, options={"date": "2024-01-03"})
-    assert obs.shape == (35,) and obs.dtype == np.float32
+    assert obs.shape == (36,) and obs.dtype == np.float32
     assert info["date"] == "2024-01-03"
 
 
@@ -99,7 +99,11 @@ def test_observation_bounds_and_layout(sample: pd.DataFrame, cfg: HouseholdConfi
     assert obs[1] == pytest.approx(expected, rel=1e-6)
     assert list(obs[14:17]) == [1.0, 0.0, 0.0]  # 00:00 is in the low window
     assert obs[31] == pytest.approx(0.0, abs=1e-6) and obs[32] == pytest.approx(1.0)  # hour 0: sin, cos
-    for _ in range(24):
+    assert obs[35] == pytest.approx(0.0)  # delta_soc at the start
+    env.step(int(Mode.GRID_FULL))
+    obs, *_ = env.step(int(Mode.GRID_FULL))
+    assert obs[35] == pytest.approx(env.battery.soc - 0.3) and obs[35] > 0
+    for _ in range(STEPS_PER_EPISODE - 2):
         obs, *_ = env.step(env.action_space.sample())
         assert env.observation_space.contains(obs)
 

@@ -8,8 +8,9 @@ dynamic day-ahead prices and §14a EnWG time-variable grid fees.
 
 One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
 
-- **State (35 values):** SoC, buy price now + next 12 h, §14a grid-fee window (low/normal/high),
-  PV and load now + next 6 h (future values with forecast noise), hour and weekday (sin/cos).
+- **State (36 values):** SoC, buy price now + next 12 h, §14a grid-fee window (low/normal/high),
+  PV and load now + next 6 h (future values with forecast noise), hour and weekday (sin/cos), and
+  delta_soc = SoC now − SoC at the episode start (−1..1), which makes the terminal value observable.
 - **Action = operating mode (Betriebsmodus), `Discrete(5)`:**
 
   | # | Mode | What the battery does this hour |
