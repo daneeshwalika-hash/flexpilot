@@ -163,7 +163,7 @@ def test_terminal_value_of_bought_energy_is_asymmetric(cfg: HouseholdConfig) -> 
     assert hist["soc"].iloc[-1] == pytest.approx(cfg.battery.soc_max)
     assert list(hist["mode"][:5]) == ["GRID_FULL"] * 4 + ["HOLD"]
 
-    price = 0.1 + cfg.price_markup_eur_per_kwh + 0.05  # flat: p_min == p_mean == price
+    price = cfg.vat * (0.1 + cfg.levies_eur_per_kwh + cfg.supplier_margin_eur_per_kwh + 0.05)  # flat: p_min == p_mean
     bought_kwh = hist["battery_grid_kwh"].sum()
     stored_kwh = hist["battery_kwh"].sum()
     eta = math.sqrt(cfg.battery.efficiency_roundtrip)
@@ -340,10 +340,28 @@ def test_prices(cfg: HouseholdConfig) -> None:
     # Netze BW §14a Modul 3 (2026): NT 0.0365, ST 0.0931, HT 0.1190 EUR/kWh, active in Q1 + Q4.
     assert list(grid_fee([3, 10, 17], [1, 1, 1], cfg)) == [0.0365, 0.1190, 0.1190]
     buy = buy_price([0.1, -0.05], [17, 3], [1, 1], cfg)
-    assert buy == pytest.approx([0.1 + 0.18 + 0.1190, -0.05 + 0.18 + 0.0365])
+    assert buy == pytest.approx([1.19 * (0.1 + 0.06662 + 0.025 + 0.1190), 1.19 * (-0.05 + 0.06662 + 0.025 + 0.0365)])
     assert list(feed_in_price([0.1, -0.01, 0.0], cfg)) == [0.0786, 0.0, 0.0786]
     no_rule = dataclasses.replace(cfg, no_feed_in_at_negative_price=False)
     assert list(feed_in_price([-0.01], no_rule)) == [0.0786]
+
+
+def test_buy_price_formula_hand_examples(cfg: HouseholdConfig) -> None:
+    # buy = vat * (day_ahead + levies + supplier_margin + grid_fee_14a)
+    assert cfg.vat == 1.19
+    assert cfg.levies_eur_per_kwh == pytest.approx(0.0205 + 0.01666 + 0.01559 + 0.00446 + 0.00941)
+    assert cfg.levies_eur_per_kwh == pytest.approx(0.06662)
+    assert cfg.supplier_margin_eur_per_kwh == 0.025
+    # Standard hour (ST 0.0931): 1.19 * (0.10 + 0.06662 + 0.025 + 0.0931) = 0.3388
+    st = buy_price([0.10], [12], [1], cfg)[0]
+    assert st == pytest.approx(0.338817, abs=1e-6)
+    assert round(st, 4) == 0.3388
+    # Negative day-ahead at 03:00 in January (NT 0.0365): VAT applies to the negative net price too.
+    neg = buy_price([-0.20], [3], [1], cfg)[0]
+    assert neg == pytest.approx(1.19 * (-0.20 + 0.06662 + 0.025 + 0.0365))
+    assert neg == pytest.approx(-0.0855372, abs=1e-7) and neg < 0
+    # Feed-in has no VAT (small PV, §12(3) UStG).
+    assert feed_in_price([0.10], cfg)[0] == 0.0786
 
 
 def test_grid_fee_lookup_modul3_windows_and_quarters(cfg: HouseholdConfig) -> None:
@@ -379,4 +397,4 @@ def test_observation_window_one_hot_is_standard_in_summer(cfg: HouseholdConfig) 
     for _ in range(24):
         assert list(obs[14:17]) == [0.0, 1.0, 0.0]
         obs, *_ = env.step(0)
-    assert env.day_inputs()["buy_price"].to_numpy() == pytest.approx(0.1 + 0.18 + 0.0931)
+    assert env.day_inputs()["buy_price"].to_numpy() == pytest.approx(1.19 * (0.1 + 0.06662 + 0.025 + 0.0931))

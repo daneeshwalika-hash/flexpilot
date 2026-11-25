@@ -15,11 +15,21 @@ battery:
   efficiency_roundtrip: 0.90
 
 base_load_kwh_per_year: 4500
+# Feed-in tariff, no VAT: small PV systems are VAT-exempt (Nullsteuersatz, §12(3) UStG).
 feed_in_eur_per_kwh: 0.0786
-# Placeholder: taxes, levies, supplier margin. Contains NO grid fee: the §14a grid fee below is
-# added per hour on top (buy = day-ahead + markup + grid fee), so nothing is double-counted
-# (checked 25.11.2026, markup unchanged).
-price_markup_eur_per_kwh: 0.18
+
+# Household buy price (gross, EUR/kWh) per hour:
+#   buy = vat * (day_ahead + levies + supplier_margin + grid_fee_14a)
+# VAT also applies when day_ahead is negative (the buy price drops, but stays as computed).
+# MODELLING ASSUMPTION: the 2026 levies are applied to all years of the data (2024-2026).
+vat: 1.19  # Umsatzsteuer 19 %
+levies_eur_per_kwh:  # net; source: BDEW Strompreisanalyse 2026 - verified 25.11.2026; sum 0.06662
+  stromsteuer: 0.0205  # Stromsteuer (electricity tax), 2.05 ct/kWh
+  konzessionsabgabe: 0.01666  # Konzessionsabgabe (concession fee), BDEW average 2026
+  aufschlag_besondere_netznutzung: 0.01559  # Aufschlag für besondere Netznutzung (formerly §19 StromNEV levy)
+  kwkg: 0.00446  # KWKG-Umlage (combined heat and power levy)
+  offshore: 0.00941  # Offshore-Netzumlage (offshore grid levy)
+supplier_margin_eur_per_kwh: 0.025  # ASSUMPTION: typical supplier margin of a dynamic tariff, net
 # Solarspitzengesetz: new PV systems get no feed-in tariff in hours with negative day-ahead price
 no_feed_in_at_negative_price: true  # verified: §51 EEG, PV ≥ 2 kWp, commissioned from 25.02.2025, with smart meter
 wear_cost_eur_per_kwh: 0.02  # battery degradation cost per kWh of stored-energy change

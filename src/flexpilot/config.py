@@ -84,7 +84,9 @@ class HouseholdConfig:
     battery: Battery
     base_load_kwh_per_year: float
     feed_in_eur_per_kwh: float
-    price_markup_eur_per_kwh: float
+    vat: float  # factor, e.g. 1.19
+    levies: tuple[tuple[str, float], ...]  # (name, net EUR/kWh) components
+    supplier_margin_eur_per_kwh: float
     grid_fee: GridFee
     ev: OptionalDevice
     heat_pump: OptionalDevice
@@ -94,6 +96,11 @@ class HouseholdConfig:
     no_feed_in_at_negative_price: bool = True
     wear_cost_eur_per_kwh: float = 0.02
     forecast_noise: float = 0.10
+
+    @property
+    def levies_eur_per_kwh(self) -> float:
+        """Sum of all net levies and taxes per kWh (Stromsteuer, Konzessionsabgabe, Umlagen)."""
+        return float(sum(v for _, v in self.levies))
 
 
 def _require(cond: bool, msg: str) -> None:
@@ -128,6 +135,9 @@ def _validate(cfg: HouseholdConfig) -> None:
     _require(0.0 < cfg.gamma <= 1.0, "gamma must be in (0, 1]")
     _require(cfg.wear_cost_eur_per_kwh >= 0, "wear_cost_eur_per_kwh must be >= 0")
     _require(0.0 <= cfg.forecast_noise < 1.0, "forecast_noise must be in [0, 1)")
+    _require(1.0 <= cfg.vat < 2.0, "vat must be a factor in [1, 2), e.g. 1.19")
+    _require(len(cfg.levies) > 0 and all(v >= 0 for _, v in cfg.levies), "levies_eur_per_kwh: need >= 0 components")
+    _require(cfg.supplier_margin_eur_per_kwh >= 0, "supplier_margin_eur_per_kwh must be >= 0")
     hours = sorted(h for w in (cfg.grid_fee.low, cfg.grid_fee.standard, cfg.grid_fee.high) for h in w.hours)
     _require(hours == list(range(24)), "grid_fee windows must cover each hour 0-23 exactly once")
     q = cfg.grid_fee.active_quarters
@@ -151,7 +161,9 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
             battery=Battery(**{k: float(v) for k, v in _section(raw, "battery").items()}),
             base_load_kwh_per_year=float(raw["base_load_kwh_per_year"]),
             feed_in_eur_per_kwh=float(raw["feed_in_eur_per_kwh"]),
-            price_markup_eur_per_kwh=float(raw["price_markup_eur_per_kwh"]),
+            vat=float(raw["vat"]),
+            levies=tuple((str(k), float(v)) for k, v in _section(raw, "levies_eur_per_kwh").items()),
+            supplier_margin_eur_per_kwh=float(raw["supplier_margin_eur_per_kwh"]),
             grid_fee=GridFee(
                 low=_fee_window(fee, "low"),
                 standard=_fee_window(fee, "standard"),

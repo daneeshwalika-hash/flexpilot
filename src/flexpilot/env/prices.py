@@ -1,10 +1,10 @@
 """End-customer buy and feed-in prices per hour.
 
-Buy price = day-ahead price + markup (taxes, levies, margin; no grid fee) + §14a grid fee of
-the hour's window (zeitvariables Netzentgelt, Modul 3). The windows (low NT / standard ST /
+Buy price (gross) = VAT x (day-ahead price + levies (Stromsteuer, Konzessionsabgabe, Umlagen) +
+supplier margin + §14a grid fee of the hour's window (zeitvariables Netzentgelt, Modul 3)). The windows (low NT / standard ST /
 high HT) depend on the local hour and, because Modul 3 is only active in some quarters, on the
 local month: outside ``grid_fee.active_quarters`` every hour is standard. Feed-in price = fixed
-tariff (Einspeisevergütung), but 0 in hours with a negative day-ahead price if the
+tariff (Einspeisevergütung, no VAT for small PV, §12(3) UStG), but 0 in hours with a negative day-ahead price if the
 Solarspitzengesetz rule (§51 EEG) is enabled.
 """
 
@@ -45,9 +45,14 @@ def grid_fee(hours_local: npt.ArrayLike, months_local: npt.ArrayLike, cfg: House
 def buy_price(
     day_ahead_eur_kwh: npt.ArrayLike, hours_local: npt.ArrayLike, months_local: npt.ArrayLike, cfg: HouseholdConfig
 ) -> npt.NDArray[np.float64]:
-    """Final buy price in EUR/kWh per hour."""
+    """Gross household buy price in EUR/kWh per hour.
+
+    buy = vat * (day_ahead + levies + supplier_margin + §14a grid fee). VAT applies to the whole
+    net price, also when the day-ahead price is negative.
+    """
     da = np.asarray(day_ahead_eur_kwh, dtype=np.float64)
-    return da + cfg.price_markup_eur_per_kwh + grid_fee(hours_local, months_local, cfg)
+    net = da + cfg.levies_eur_per_kwh + cfg.supplier_margin_eur_per_kwh + grid_fee(hours_local, months_local, cfg)
+    return cfg.vat * net
 
 
 def feed_in_price(day_ahead_eur_kwh: npt.ArrayLike, cfg: HouseholdConfig) -> npt.NDArray[np.float64]:

@@ -24,7 +24,10 @@ One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
   No mode ever discharges battery energy into the grid. A safety layer clips every request to the SoC
   limits (10–95 %) and the 5 kW power limit and reports `clipped`; `info["mode"]` names the mode.
 - **Reward per hour:** −(buy price × import − feed-in price × export) − wear cost × |stored-energy change|.
-  Buy price = day-ahead + markup (taxes, levies, margin; no grid fee) + §14a grid fee. Grid fee = Netze BW
+  Buy price (gross) = 1.19 VAT × (day-ahead + levies 6.662 ct + supplier margin 2.5 ct (assumption) + §14a grid fee);
+  levies = Stromsteuer 2.05 + Konzessionsabgabe 1.666 + Aufschlag besondere Netznutzung 1.559 + KWKG 0.446 +
+  Offshore 0.941 ct/kWh (BDEW Strompreisanalyse 2026; modelling assumption: 2026 levies for all years). VAT also
+  applies at negative day-ahead prices. Feed-in 7.86 ct/kWh without VAT (§12(3) UStG). Grid fee = Netze BW
   §14a Modul 3 2026 (net): NT 01–05 h 3.65 ct, HT 09–11 h and 17–20 h 11.90 ct, ST otherwise 9.31 ct per kWh,
   active only in Q1 and Q4 (Q2/Q3: standard all day). Modelling assumption: the 2026 fees and windows are
   applied to all years of the data (2024–2026). No feed-in tariff at negative day-ahead prices (§51 EEG,
