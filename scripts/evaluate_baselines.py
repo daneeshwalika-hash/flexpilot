@@ -3,9 +3,12 @@
 Usage:
     uv run python scripts/evaluate_baselines.py --split val
     uv run python scripts/evaluate_baselines.py --split val --q-seeds 42 43 44
+    uv run python scripts/evaluate_baselines.py --split val --ppo-model results/models/ppo_seed42/best_model.zip
 
 The Q-learning agent (results/models/q_table_seed<seed>.npy, seed 42 by default) is played
-greedily; with several --q-seeds its per-day metrics are averaged over the seeds.
+greedily; with several --q-seeds its per-day metrics are averaged over the seeds. PPO
+(--ppo-model, default results/models/ppo_seed42/best_model.zip) is played deterministically; it
+is labelled with the training steps from the train_info.json next to the model.
 
 Prints a summary table, saves it to results/tables/baselines_<split>.csv (per-day rows in
 baselines_<split>_days.csv) and plots the LP schedule of the split's day with the largest
@@ -15,6 +18,7 @@ day-ahead price spread.
 from __future__ import annotations
 
 import argparse
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -127,6 +131,15 @@ def evaluate_q_learning(
     return name, mean
 
 
+def ppo_label(model_path: Path) -> str:
+    """E.g. "PPO (seed 42, 50k steps)" from the train_info.json next to the model, else "PPO"."""
+    info_path = model_path.parent / "train_info.json"
+    if not info_path.exists():
+        return f"PPO ({model_path.parent.name})"
+    info = json.loads(info_path.read_text())
+    return f"PPO (seed {info['seed']}, {info['total_timesteps'] // 1000}k steps)"
+
+
 def print_sanity_checks(per_day: pd.DataFrame, env: FlexHomeEnv, roundtrip: float, start_soc: float) -> None:
     """Checks that the reward design is not exploited (see README, MDP section)."""
     print("\nSanity checks")
@@ -154,6 +167,7 @@ def main() -> None:
     parser.add_argument("--n-days", type=int, default=None, help="only the first N days (default: all)")
     parser.add_argument("--start-soc", type=float, default=0.5)
     parser.add_argument("--q-seeds", type=int, nargs="+", default=[42], help="Q-table seeds (averaged per day)")
+    parser.add_argument("--ppo-model", type=Path, default=MODEL_DIR / "ppo_seed42" / "best_model.zip")
     args = parser.parse_args()
 
     cfg = load_config()
@@ -164,6 +178,7 @@ def main() -> None:
         SELF_CONSUMPTION: SelfConsumptionPolicy(cfg),
         "PriceThreshold": PriceThresholdPolicy(cfg),
         "Q-learning": None,  # loaded from the saved Q-table(s)
+        "PPO": args.ppo_model,  # SB3 .zip, played deterministically
         LP_NAME: LPOptimumPolicy(cfg),
     }
     frames = []
@@ -174,6 +189,12 @@ def main() -> None:
             if q is None:
                 continue
             name, res = q
+        elif isinstance(policy, Path):
+            if not policy.exists():
+                print(f"WARNING: {policy} missing (run scripts/train_ppo.py)")
+                continue
+            name = ppo_label(policy)
+            res = evaluate(policy, args.split, args.n_days, args.start_soc, env=env)
         else:
             res = evaluate(policy, args.split, args.n_days, args.start_soc, env=env)
         frames.append(res.assign(strategy=name))

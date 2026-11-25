@@ -102,6 +102,13 @@ class SB3Policy:
         self.algo = algo
         self._model: Any = None
 
+    @classmethod
+    def from_model(cls, model: Any) -> SB3Policy:
+        """Wrap an already loaded SB3 model (no file needed)."""
+        policy = cls(Path("<in-memory>"), type(model).__name__)
+        policy._model = model
+        return policy
+
     def reset(self, env: FlexHomeEnv, seed: int) -> None:
         if self._model is None:
             sb3 = importlib.import_module("stable_baselines3")

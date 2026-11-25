@@ -20,6 +20,7 @@ dependencies = [
     "streamlit",
     "demandlib",
     "highspy>=1.16.0",
+    "tensorboard>=2.21.0",
 ]
 
 [dependency-groups]

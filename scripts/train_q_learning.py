@@ -25,6 +25,7 @@ import mlflow  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from flexpilot.agents.mlflow_utils import setup_mlflow  # noqa: E402
 from flexpilot.agents.q_learning import (  # noqa: E402
     Discretiser,
     QLearningAgent,
@@ -37,37 +38,20 @@ from flexpilot.config import HouseholdConfig, load_config  # noqa: E402
 from flexpilot.data.loaders import PROJECT_ROOT  # noqa: E402
 from flexpilot.data.splits import load_hourly  # noqa: E402
 from flexpilot.env import FlexHomeEnv  # noqa: E402
+from flexpilot.eval.evaluate import fixed_val_days  # noqa: E402
 from flexpilot.eval.evaluate import run_episode as play_policy  # noqa: E402
 from flexpilot.eval.plots import CHARGE, DISCHARGE, INK_2, SOC, _style  # noqa: E402
 
 MODEL_DIR = PROJECT_ROOT / "results" / "models"
 TABLE_DIR = PROJECT_ROOT / "results" / "tables"
 FIG_DIR = PROJECT_ROOT / "results" / "figures"
-N_VAL_DAYS = 30
 START_SOC = 0.5
 TIME_BUDGET_S = 600.0
-
-
-def fixed_val_days(env: FlexHomeEnv, n: int = N_VAL_DAYS) -> list[dt.date]:
-    """n val days spread evenly over the split (every k-th day), always the same list."""
-    step = max(len(env.days) // n, 1)
-    return env.days[::step][:n]
 
 
 def reference_cost(env: FlexHomeEnv, policy: object, dates: list[dt.date]) -> float:
     """Mean net cost/day of a baseline policy on the given dates."""
     return float(np.mean([-play_policy(env, policy, d.isoformat(), START_SOC)["reward"].sum() for d in dates]))
-
-
-def setup_mlflow() -> None:
-    """Local tracking store under mlruns/ (git-ignored) unless MLFLOW_TRACKING_URI is set."""
-    import os
-
-    if "MLFLOW_TRACKING_URI" not in os.environ:
-        store = PROJECT_ROOT / "mlruns"
-        store.mkdir(exist_ok=True)
-        mlflow.set_tracking_uri(f"sqlite:///{store / 'mlflow.db'}")
-    mlflow.set_experiment("flexpilot")
 
 
 def train_seed(
