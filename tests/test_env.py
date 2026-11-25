@@ -15,7 +15,23 @@ from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import load_hourly
 from flexpilot.env import FlexHomeEnv
 from flexpilot.env.devices import Battery
-from flexpilot.env.flex_home_env import HOLD, OBS_SIZE, STEPS_PER_EPISODE, Mode, mode_request, terminal_value
+from flexpilot.env.flex_home_env import (
+    HOLD,
+    OBS_DELTA_SOC,
+    OBS_HOUR,
+    OBS_LOAD,
+    OBS_PRICE,
+    OBS_PV,
+    OBS_SIZE,
+    OBS_WEEKDAY,
+    OBS_WINDOW,
+    POWER_HORIZON_H,
+    PRICE_HORIZON_H,
+    STEPS_PER_EPISODE,
+    Mode,
+    mode_request,
+    terminal_value,
+)
 from flexpilot.env.flows import energy_flows
 from flexpilot.env.prices import WINDOWS, buy_price, feed_in_price, grid_fee, window_index
 from flexpilot.env.safety import clip_battery_energy
@@ -65,14 +81,14 @@ def synthetic_constant_price(days: int = 2, price: float = 0.1) -> pd.DataFrame:
 def test_check_env_passes(sample: pd.DataFrame) -> None:
     env = make_env(sample)
     check_env(env, skip_render_check=True)
-    assert env.observation_space.shape == (OBS_SIZE,) == (36,)
+    assert env.observation_space.shape == (OBS_SIZE,) == (47,)
     assert env.action_space.n == 5
 
 
 def test_registered_env(sample: pd.DataFrame) -> None:
     env = gym.make("FlexHomeEnv-v0", data=sample, split="train")
     obs, info = env.reset(seed=1, options={"date": "2024-01-03"})
-    assert obs.shape == (36,) and obs.dtype == np.float32
+    assert obs.shape == (47,) and obs.dtype == np.float32
     assert info["date"] == "2024-01-03"
 
 
@@ -96,16 +112,77 @@ def test_observation_bounds_and_layout(sample: pd.DataFrame, cfg: HouseholdConfi
     # Without noise the observed price now equals buy price / price scale.
     first = sample[sample["ts_local"].dt.strftime("%Y-%m-%d %H") == "2024-01-14 00"].iloc[0]
     expected = buy_price([first["price_eur_kwh"]], [0], [1], cfg)[0] / 0.5
-    assert obs[1] == pytest.approx(expected, rel=1e-6)
-    assert list(obs[14:17]) == [0.0, 1.0, 0.0]  # 00:00 in January is standard (NT is 01-05)
-    assert obs[31] == pytest.approx(0.0, abs=1e-6) and obs[32] == pytest.approx(1.0)  # hour 0: sin, cos
-    assert obs[35] == pytest.approx(0.0)  # delta_soc at the start
+    assert obs[OBS_PRICE] == pytest.approx(expected, rel=1e-6)
+    assert list(obs[OBS_WINDOW : OBS_WINDOW + 3]) == [0.0, 1.0, 0.0]  # 00:00 in January is standard (NT is 01-05)
+    assert obs[OBS_HOUR] == pytest.approx(0.0, abs=1e-6) and obs[OBS_HOUR + 1] == pytest.approx(1.0)  # hour 0
+    assert obs[OBS_DELTA_SOC] == pytest.approx(0.0)  # delta_soc at the start
+    assert OBS_DELTA_SOC == OBS_SIZE - 1  # delta_soc stays last
     env.step(int(Mode.GRID_FULL))
     obs, *_ = env.step(int(Mode.GRID_FULL))
-    assert obs[35] == pytest.approx(env.battery.soc - 0.3) and obs[35] > 0
+    assert obs[OBS_DELTA_SOC] == pytest.approx(env.battery.soc - 0.3) and obs[OBS_DELTA_SOC] > 0
     for _ in range(STEPS_PER_EPISODE - 2):
         obs, *_ = env.step(env.action_space.sample())
         assert env.observation_space.contains(obs)
+
+
+def test_observation_block_layout() -> None:
+    assert PRICE_HORIZON_H + 1 == 24  # buy price now + next 23 h
+    assert (OBS_PRICE, OBS_WINDOW, OBS_PV, OBS_LOAD, OBS_HOUR, OBS_WEEKDAY, OBS_DELTA_SOC) == (
+        1,
+        25,
+        28,
+        35,
+        42,
+        44,
+        46,
+    )
+    assert OBS_PV - OBS_WINDOW == len(WINDOWS) and OBS_LOAD - OBS_PV == POWER_HORIZON_H + 1 == OBS_HOUR - OBS_LOAD
+
+
+def _obs_at(env: FlexHomeEnv, date: str, hour: int, seed: int) -> np.ndarray:
+    """Observation at ``hour`` of ``date`` after playing HOLD (keeps SoC fixed, no extra randomness)."""
+    obs, _ = env.reset(seed=seed, options={"date": date, "soc": 0.5})
+    for _ in range(hour):
+        obs, *_ = env.step(HOLD)
+    return obs
+
+
+@pytest.mark.parametrize("hour", [0, 9, 15])
+def test_prices_are_known_exact_and_noise_free(sample: pd.DataFrame, cfg: HouseholdConfig, hour: int) -> None:
+    """Same price block for every seed and every noise level, equal to the true buy prices (24 h)."""
+    date, next_date = "2024-01-05", "2024-01-06"
+    truth_env = make_env(sample, dataclasses.replace(cfg, forecast_noise=0.0))
+    truth_env.reset(seed=0, options={"date": next_date, "soc": 0.5})
+    tomorrow = truth_env.day_inputs()["buy_price"].to_numpy()
+    truth_env.reset(seed=0, options={"date": date, "soc": 0.5})
+    today = truth_env.day_inputs()["buy_price"].to_numpy()
+    # Hours past midnight come from the next day's (already published) prices.
+    expected = np.concatenate([today[hour:], tomorrow[:hour]]) / 0.5
+
+    blocks = []
+    for noise in (0.0, 0.1, 0.4):
+        env = make_env(sample, dataclasses.replace(cfg, forecast_noise=noise))
+        for seed in (0, 1, 2):
+            blocks.append(_obs_at(env, date, hour, seed)[OBS_PRICE:OBS_WINDOW])
+    for block in blocks:
+        assert block.shape == (24,)
+        np.testing.assert_allclose(block, expected, rtol=1e-6)
+
+
+def test_pv_and_load_forecasts_stay_noisy(sample: pd.DataFrame, cfg: HouseholdConfig) -> None:
+    date, hour = "2024-01-05", 9  # PV > 0 in the next hours
+    exact = _obs_at(make_env(sample, dataclasses.replace(cfg, forecast_noise=0.0)), date, hour, seed=0)
+    noisy_env = make_env(sample, dataclasses.replace(cfg, forecast_noise=0.1))
+    a, b = (_obs_at(noisy_env, date, hour, seed=s) for s in (1, 2))
+    for start in (OBS_PV, OBS_LOAD):
+        now, future = start, slice(start + 1, start + POWER_HORIZON_H + 1)
+        assert a[now] == pytest.approx(exact[now]) and b[now] == pytest.approx(exact[now])  # "now" is measured
+        mask = exact[future] > 0  # multiplicative noise: zero stays zero
+        assert mask.any()
+        assert not np.allclose(a[future][mask], exact[future][mask])
+        assert not np.allclose(a[future][mask], b[future][mask])
+    # Same seed -> same noise.
+    np.testing.assert_array_equal(a, _obs_at(noisy_env, date, hour, seed=1))
 
 
 # ---- MDP properties -------------------------------------------------------------------
@@ -395,6 +472,6 @@ def test_observation_window_one_hot_is_standard_in_summer(cfg: HouseholdConfig) 
     env = FlexHomeEnv(data=data, split="all", config=cfg)
     obs, _ = env.reset(seed=0, options={"date": "2024-07-01", "soc": 0.5})
     for _ in range(24):
-        assert list(obs[14:17]) == [0.0, 1.0, 0.0]
+        assert list(obs[OBS_WINDOW : OBS_WINDOW + 3]) == [0.0, 1.0, 0.0]
         obs, *_ = env.step(0)
     assert env.day_inputs()["buy_price"].to_numpy() == pytest.approx(1.19 * (0.1 + 0.06662 + 0.025 + 0.0931))

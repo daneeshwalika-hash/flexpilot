@@ -9,6 +9,27 @@ prices the change of stored energy: a surplus is worth only what it would cost t
 day's cheapest hour, a deficit costs as much as rebuying it at the day's mean price. So that
 this end-of-day value is observable, the last observation entry is delta_soc = SoC now - SoC at
 the episode start (range -1..1).
+
+Observation (Beobachtung): what a real home energy system knows at the start of the hour.
+Day-ahead prices are published at ~13:00 for the whole next day, so prices are KNOWN and carry
+no noise; for simplicity the hours past midnight are always shown (taken from the next day's
+data, padded with the last value at the end of the data). Only the PV and load look-ahead are
+forecasts and get multiplicative Gaussian noise (``cfg.forecast_noise``, not on "now").
+
+=========  ====  =====================================================  ==========================
+Index      Size  Content                                                Scaling
+=========  ====  =====================================================  ==========================
+0          1     SoC (Ladezustand)                                      0..1
+1-24       24    gross buy price now, +1 h, ..., +23 h (known, no noise)  / 0.5 EUR/kWh
+25-27      3     §14a window one-hot now: low NT, standard ST, high HT  0/1
+28-34      7     PV now, +1 h, ..., +6 h (future values noisy)          / kWp
+35-41      7     base load now, +1 h, ..., +6 h (future values noisy)   / 5 kW
+42-43      2     hour of day sin, cos                                   -1..1
+44-45      2     weekday sin, cos                                       -1..1
+46         1     delta_soc = SoC now - SoC at 00:00 (always last)       -1..1
+=========  ====  =====================================================  ==========================
+
+Total ``OBS_SIZE`` = 47; every entry is clipped to ±``OBS_CLIP``.
 """
 
 from __future__ import annotations
@@ -48,11 +69,20 @@ GRID_CHARGE_FRACTION: dict[Mode, float] = {Mode.GRID_HALF: 0.5, Mode.GRID_FULL: 
 CONTINUOUS_MODE = "CONTINUOUS"  # info["mode"] for step_energy (LP replay)
 PRICE_SCALE_EUR_KWH = 0.5
 LOAD_SCALE_KW = 5.0
-PRICE_HORIZON_H = 12  # buy price: now + next 12 h
-POWER_HORIZON_H = 6  # PV and load: now + next 6 h
+PRICE_HORIZON_H = 23  # buy price: now + next 23 h (24 known day-ahead values)
+POWER_HORIZON_H = 6  # PV and load: now + next 6 h (forecasts)
 OBS_CLIP = 3.0
 # SoC, prices, window one-hot, PV + load, hour sin/cos, weekday sin/cos, delta_soc
-OBS_SIZE = 1 + (PRICE_HORIZON_H + 1) + len(WINDOWS) + 2 * (POWER_HORIZON_H + 1) + 2 + 2 + 1  # = 36
+OBS_SIZE = 1 + (PRICE_HORIZON_H + 1) + len(WINDOWS) + 2 * (POWER_HORIZON_H + 1) + 2 + 2 + 1  # = 47
+# Start index of each observation block (see the module docstring table).
+OBS_SOC = 0
+OBS_PRICE = 1
+OBS_WINDOW = OBS_PRICE + PRICE_HORIZON_H + 1  # 25
+OBS_PV = OBS_WINDOW + len(WINDOWS)  # 28
+OBS_LOAD = OBS_PV + POWER_HORIZON_H + 1  # 35
+OBS_HOUR = OBS_LOAD + POWER_HORIZON_H + 1  # 42
+OBS_WEEKDAY = OBS_HOUR + 2  # 44
+OBS_DELTA_SOC = OBS_WEEKDAY + 2  # 46 (always last)
 STEPS_PER_EPISODE = 24
 START_SOC_RANGE = (0.2, 0.8)
 
@@ -243,14 +273,18 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
     # ---------------------------------------------------------------------------------
     # Observation and history
     # ---------------------------------------------------------------------------------
-    def _lookahead(self, values: npt.NDArray[np.float64], idx: int, horizon: int) -> npt.NDArray[np.float64]:
+    def _lookahead(
+        self, values: npt.NDArray[np.float64], idx: int, horizon: int, noisy: bool
+    ) -> npt.NDArray[np.float64]:
         """Value now plus the next ``horizon`` hours, padded with the last value of the data.
 
-        Future values (not "now") get multiplicative Gaussian forecast noise.
+        ``noisy=True`` (forecasts: PV, load): future values (not "now") get multiplicative
+        Gaussian forecast noise. ``noisy=False`` (known day-ahead prices): exact values, and no
+        random numbers are drawn.
         """
         rows = np.minimum(np.arange(idx, idx + horizon + 1), len(values) - 1)
         out = values[rows].copy()
-        if self.cfg.forecast_noise > 0:
+        if noisy and self.cfg.forecast_noise > 0:
             out[1:] *= 1.0 + self.np_random.normal(0.0, self.cfg.forecast_noise, size=horizon)
         return out
 
@@ -264,10 +298,11 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
         obs = np.concatenate(
             [
                 [self.battery.soc],
-                self._lookahead(self._buy, idx, PRICE_HORIZON_H) / PRICE_SCALE_EUR_KWH,
+                # Day-ahead prices are published ~13:00 the day before: known, no noise.
+                self._lookahead(self._buy, idx, PRICE_HORIZON_H, noisy=False) / PRICE_SCALE_EUR_KWH,
                 window,
-                self._lookahead(self._pv, idx, POWER_HORIZON_H) / pv_scale,
-                self._lookahead(self._load, idx, POWER_HORIZON_H) / LOAD_SCALE_KW,
+                self._lookahead(self._pv, idx, POWER_HORIZON_H, noisy=True) / pv_scale,
+                self._lookahead(self._load, idx, POWER_HORIZON_H, noisy=True) / LOAD_SCALE_KW,
                 [np.sin(2 * np.pi * hour / 24), np.cos(2 * np.pi * hour / 24)],
                 [np.sin(2 * np.pi * weekday / 7), np.cos(2 * np.pi * weekday / 7)],
                 # Makes the terminal value observable: it depends on SoC now vs SoC at the start.

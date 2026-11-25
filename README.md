@@ -8,9 +8,22 @@ dynamic day-ahead prices and §14a EnWG time-variable grid fees.
 
 One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
 
-- **State (36 values):** SoC, buy price now + next 12 h, §14a Modul 3 grid-fee window (low NT / standard ST / high HT; always standard in Q2/Q3),
-  PV and load now + next 6 h (future values with forecast noise), hour and weekday (sin/cos), and
-  delta_soc = SoC now − SoC at the episode start (−1..1), which makes the terminal value observable.
+- **State (observation, 47 values):** what a real home energy system knows at the start of the hour.
+  Day-ahead prices are published at ~13:00 for the whole next day, so the price block is **known, without noise**;
+  only the PV and load look-ahead are forecasts with noise (Prognosefehler, `forecast_noise`, default σ = 10 %).
+
+  | Index | Size | Content | Scaling |
+  |---:|---:|---|---|
+  | 0 | 1 | SoC (Ladezustand) | 0..1 |
+  | 1–24 | 24 | gross buy price now, +1 h … +23 h (known; hours past midnight from the next day) | ÷ 0.5 €/kWh |
+  | 25–27 | 3 | §14a Modul 3 window one-hot now: low NT / standard ST / high HT (always ST in Q2/Q3) | 0/1 |
+  | 28–34 | 7 | PV now, +1 h … +6 h (future values noisy) | ÷ kWp |
+  | 35–41 | 7 | base load now, +1 h … +6 h (future values noisy) | ÷ 5 kW |
+  | 42–43 | 2 | hour of day sin, cos | −1..1 |
+  | 44–45 | 2 | weekday sin, cos | −1..1 |
+  | 46 | 1 | delta_soc = SoC now − SoC at the episode start, always last (makes the terminal value observable) | −1..1 |
+
+  All entries are clipped to ±3. Index constants: `OBS_PRICE`, `OBS_WINDOW`, … in `flex_home_env.py`.
 - **Action = operating mode (Betriebsmodus), `Discrete(5)`:**
 
   | # | Mode | What the battery does this hour |
