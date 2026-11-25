@@ -28,3 +28,26 @@ PuLP LP optimum with perfect foresight. Config in `configs/household_default.yam
 - Commits show only the user's name. NEVER add a "Co-Authored-By: Claude" line or any other
   Claude/AI attribution to commit messages or PR descriptions.
 - Commit/push only when asked.
+
+## Developer shortcuts (how to open the project)
+Defined in `scripts/dev_shortcuts.sh`, sourced from `~/.bashrc` (Ubuntu terminal).
+
+| Command | What it does |
+|---|---|
+| `flexpilot` | `cd ~/flexpilot` and activate `.venv` (alias in `~/.bashrc`) |
+| `fpdash` | start the Streamlit live viewer (http://localhost:8501) and TensorBoard (http://localhost:6006, logdir `results/runs`) in the background, each only if its port is free, and open both in the Windows browser |
+| `fpstop` | stop the viewer and TensorBoard |
+| `fprestart` | `fpstop`, wait 2 s, `fpdash` (reloads changed code) |
+| `fpcode` | open the project in VS Code |
+| `fpclaude` | start Claude Code in `~/flexpilot` |
+
+Typical session start: Ubuntu app (not PowerShell) → `fpdash` → `fpcode` → `fpclaude`.
+Logs: `/tmp/fp_streamlit.log`, `/tmp/fp_tensorboard.log`.
+
+RULES for Claude Code:
+- a) When the user asks how to open/start/stop the project, answer with these commands.
+- b) After any change to `src/flexpilot/env/`, `configs/`, prices or `app/`, remind the user at the end to run
+  `fprestart`: Streamlit keeps old code in memory (example: `KeyError: price_markup_eur_per_kwh` on 25.11.2026).
+- c) Always run inside the Ubuntu terminal in WSL, never via `wsl.exe` from Windows; scratch files go to `/tmp`,
+  not to Windows paths.
+- d) Never edit Claude Docs / project documents outside the repo without asking the user first.

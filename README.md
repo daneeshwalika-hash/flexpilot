@@ -71,6 +71,18 @@ Run `uv run python scripts/evaluate_baselines.py --split val` → `results/table
 Custom Gymnasium env, PPO/DQN (Stable-Baselines3), own tabular Q-learning, the rule baselines and the LP
 optimum. Everything runs on CPU. Live viewer: `uv run streamlit run app/live_sim.py` → http://localhost:8501.
 
+## Development
+
+Shortcuts for the Ubuntu terminal: `source scripts/dev_shortcuts.sh` (or source it from `~/.bashrc`).
+
+| Command | What it does |
+|---|---|
+| `fpdash` | start the live viewer (http://localhost:8501) and TensorBoard (http://localhost:6006) in the background and open them |
+| `fpstop` / `fprestart` | stop them / restart them (needed after code changes) |
+| `fpcode` / `fpclaude` | open VS Code / Claude Code in the project |
+
+Logs: `/tmp/fp_streamlit.log`, `/tmp/fp_tensorboard.log`.
+
 ## Status
 
 Work in progress (course project, alfatraining Modul 734).
