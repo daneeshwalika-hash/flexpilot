@@ -156,6 +156,12 @@ def _hook(module: str, attr: str) -> Any | None:
         return None
 
 
+def _shielded_sb3(path: Path, cfg: HouseholdConfig) -> Any:
+    from flexpilot.agents.shield import EVSafetyShield
+
+    return EVSafetyShield(SB3Policy(path, "PPO"), cfg)
+
+
 def discover_policies_layer_b() -> dict[str, PolicySpec]:
     """Layer B (battery + EV): the household without battery, the 3 EV rules and the LP optimum."""
     ev_rules = importlib.import_module("flexpilot.baselines.ev_rules")
@@ -166,6 +172,9 @@ def discover_policies_layer_b() -> dict[str, PolicySpec]:
     for sub, label in (("bc_only", "BC-only (Layer B)"), ("bc_ppo_seed0", "BC+PPO (Layer B, seed 0)")):
         if (models / sub / "best_model.zip").exists():
             specs.append(PolicySpec(label, lambda cfg, p=models / sub / "best_model.zip": SB3Policy(p, "PPO")))
+    shield_path = models / "bc_ppo_seed0" / "best_model.zip"
+    if shield_path.exists():  # the EV safety shield around BC+PPO seed 0 (lazy import: the shield imports eval.evaluate)
+        specs.append(PolicySpec("BC+PPO+Shield (Layer B, seed 0)", lambda cfg, p=shield_path: _shielded_sb3(p, cfg)))
     specs.append(PolicySpec("LP optimum", lambda cfg: _ResetAdapter(lp(cfg))))
     return {s.label: s for s in specs}
 
@@ -375,7 +384,8 @@ def episode_summary(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, float]
     ev: dict[str, float] = {}
     if "ev_charge_kwh" in hist:  # Layer B
         ev = {"ev_charge_kwh": float(hist["ev_charge_kwh"].sum()),
-              "ev_shortfall_kwh": float(hist["ev_shortfall_kwh"].sum())}  # fmt: skip
+              "ev_shortfall_kwh": float(hist["ev_shortfall_kwh"].sum()),
+              "shield_overrides": float(hist["shield_override"].sum())}  # fmt: skip
     return {
         **ev,
         "cost_eur": float(hist["cost_eur"].sum()),

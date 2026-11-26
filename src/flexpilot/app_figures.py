@@ -79,28 +79,44 @@ def _node(fig: go.Figure, x: float, y: float, emoji: str, name: str, colour: str
     )  # fmt: skip
 
 
-def ev_card_html(row: dict[str, Any] | None, ev_soc: float, ev_cfg: Any, schedule: Any) -> str:
-    """Layer B: HTML card with the EV (🚗): at home / away, SoC bar with the target marker, charging kW and source."""
-    hour = int(row["hour"]) + 1 if row else 0  # state at the end of the played hour
-    home = schedule.at_home(min(hour, 23))
-    charge = float(row["ev_charge_kwh"]) if row else 0.0
-    pv = float(row["ev_charge_pv_kwh"]) if row else 0.0
-    colour = BATTERY if home else MUTED
-    trip = (f"trip {schedule.departure_hour:02d}:00 → {schedule.arrival_hour:02d}:00, {schedule.trip_kwh:.1f} kWh"
-            if schedule.has_trip else "no trip today")  # fmt: skip
-    short = float(row["ev_shortfall_kwh"]) if row else 0.0
-    warn = f" · <span style='color:{RED}'>⚠ left {short:.1f} kWh short of target</span>" if short > 1e-6 else ""
-    return (
-        f"<div class='fp-card' style='margin-top:.5rem'><b>🚗 EV</b> · "
-        f"<span style='color:{colour}'>{'🏠 home' if home else '🛣 away'}</span> · "
-        f"charging <b>{charge:.1f} kW</b>" + (f" ({pv:.1f} from PV)" if charge > 0 else "") + f"{warn}"
-        f"<div style='position:relative;height:16px;background:#0B1020;border-radius:8px;margin:.4rem 0'>"
-        f"<div style='width:{100 * ev_soc:.0f}%;height:100%;border-radius:8px;background:{soc_colour(ev_soc)}'></div>"
-        f"<div style='position:absolute;left:{100 * ev_cfg.target_soc:.0f}%;top:-3px;height:22px;width:2px;"
-        f"background:{INK}'></div></div>"
-        f"<span style='color:{MUTED};font-size:.85rem'>SoC {100 * ev_soc:.0f} % (target {100 * ev_cfg.target_soc:.0f} % "
-        f"at departure) · {ev_cfg.capacity_kwh:.0f} kWh / {ev_cfg.max_power_kw:.0f} kW · {trip}</span></div>"
-    )
+EV_COLOUR = "#00CEC9"
+# Layer B: the EV node sits above the house between PV and grid; arrows PV -> EV and grid -> EV.
+EV_NODE = (5.6, 8.65)
+EV_EDGES: list[tuple[str, tuple[float, float], tuple[float, float], str]] = [
+    ("pv_ev", (2.85, 8.5), (4.6, 8.65), SOLAR),
+    ("grid_ev", (8.15, 5.85), (6.35, 7.95), GRID),
+]
+
+
+def ev_view(row: dict[str, Any] | None, ev_cfg: Any, schedule: Any, start_soc: float) -> dict[str, Any]:
+    """What the EV node and the EV KPI card show: SoC, home / away, charging, departure or return hour.
+
+    ``row`` is the last played hour (None before the first step), ``start_soc`` the EV SoC at 00:00.
+    """
+    hour = int(row["hour"]) if row else 0  # the hour shown (the one just played)
+    next_hour = hour + 1 if row else 0
+    home = bool(row["ev_at_home"]) if row else True
+    away_now = (not home) if row else False
+    dep, arr = schedule.departure_hour, schedule.arrival_hour
+    return {
+        "soc": float(row["ev_soc"]) if row else float(start_soc),
+        "target_soc": float(ev_cfg.target_soc),
+        "at_home": home,
+        "charge_kwh": float(row["ev_charge_kwh"]) if row else 0.0,
+        "pv_kwh": float(row["ev_charge_pv_kwh"]) if row else 0.0,
+        "grid_kwh": float(row["ev_charge_grid_kwh"]) if row else 0.0,
+        "departs": dep if (dep is not None and dep >= next_hour and not away_now) else None,
+        "returns": arr if (arr is not None and away_now) else None,
+        "shield": bool(row.get("shield_override", False)) if row else False,
+        "max_power_kw": float(ev_cfg.max_power_kw),
+    }
+
+
+def ev_kpi(view: dict[str, Any]) -> tuple[str, str]:
+    """(value, detail) of the "EV SoC" KPI card: SoC %, target and departure / return."""
+    when = (f"departs {view['departs']:02d}:00" if view["departs"] is not None
+            else f"away, back ~{view['returns']:02d}:00" if view["returns"] is not None else "home")  # fmt: skip
+    return f"{100 * view['soc']:.0f} %", f"target {100 * view['target_soc']:.0f} % · {when}"
 
 
 def flow_figure(
@@ -110,18 +126,27 @@ def flow_figure(
     soc_max: float,
     hour_label: str = "",
     max_power_kw: float = 5.0,
+    ev: dict[str, Any] | None = None,
 ) -> go.Figure:
-    """Energy-flow diagram of one played hour (``row`` = env step info) or the idle start state."""
+    """Energy-flow diagram of one played hour (``row`` = env step info) or the idle start state.
+
+    Layer B: ``ev`` (see ``ev_view``) adds the EV node with the arrows PV -> EV and grid -> EV. The existing flows are
+    adjusted so that everything adds up: PV export is reduced by the PV energy the EV takes, and the grid import is
+    house + battery charge + EV from the grid.
+    """
     pv = float(row["pv_kw"]) if row else 0.0
     load = float(row["load_kw"]) if row else 0.0
     bat = float(row["battery_grid_kwh"]) if row else 0.0
     flows = energy_flows(pv, load, bat) if row else dict.fromkeys((e[0] for e in EDGES), 0.0)
+    if ev is not None:
+        flows["pv_grid"] = max(flows.get("pv_grid", 0.0) - ev["pv_kwh"], 0.0)
+        flows["pv_ev"], flows["grid_ev"] = ev["pv_kwh"], ev["grid_kwh"]
     import_kwh = float(row["import_kwh"]) if row else 0.0
     export_kwh = float(row["export_kwh"]) if row else 0.0
 
     fig = go.Figure()
     # Arrows first so the nodes are drawn on top.
-    for key, (x0, y0), (x1, y1), colour in EDGES:
+    for key, (x0, y0), (x1, y1), colour in EDGES + (EV_EDGES if ev is not None else []):
         kwh = flows.get(key, 0.0)
         if key.startswith("battery"):
             colour = ORANGE  # discharge
@@ -143,8 +168,19 @@ def flow_figure(
     # Nodes. Import arrows are blue, export arrows purple.
     _node(fig, *NODES["pv"], "☀️", "PV", SOLAR, f"{pv:.2f} kW")
     _node(fig, *NODES["house"], "🏠", "House", INK, f"{load:.2f} kW")
-    ev_kwh = float(row.get("ev_charge_kwh", 0.0)) if row else 0.0  # Layer B: the EV is shown in its own card
-    grid_value = (f"import {import_kwh:.2f} kWh" + (f" (incl. EV {ev_kwh:.1f})" if ev_kwh > 0 else "") if import_kwh > 0
+    if ev is not None:
+        away = not ev["at_home"]
+        ev_colour = MUTED if away else EV_COLOUR
+        if away:
+            value = f"away (back ~{ev['returns']:02d}:00)" if ev["returns"] is not None else "away"
+        else:
+            depart = f"<br>departs {ev['departs']:02d}:00" if ev["departs"] is not None else ""
+            value = f"{ev['charge_kwh']:.1f} kW · {100 * ev['soc']:.0f} %{depart}"
+        _node(fig, *EV_NODE, "🚗", "EV", ev_colour, value)
+        if ev["shield"]:
+            fig.add_annotation(x=EV_NODE[0], y=9.95, text="🛡 <b>shield: FAST</b>", showarrow=False, bgcolor=ORANGE,
+                               borderpad=4, font={"size": 13, "color": "#0B1020"})  # fmt: skip
+    grid_value = (f"import {import_kwh:.2f} kWh" if import_kwh > 0
                   else f"export {export_kwh:.2f} kWh" if export_kwh > 0 else "0 kWh")  # fmt: skip
     _node(fig, *NODES["grid"], "⚡", "Grid", EXPORT if export_kwh > import_kwh else GRID, grid_value)
 
@@ -214,8 +250,13 @@ def live_charts(
     compare_name: str,
     soc_min: float,
     soc_max: float,
+    ev: dict[str, Any] | None = None,
 ) -> go.Figure:
-    """Four stacked panels over hours 0-23; played hours solid, future hours faint."""
+    """Four stacked panels over hours 0-23; played hours solid, future hours faint.
+
+    Layer B: ``ev`` = {"target_soc", "departure_hour", "arrival_hour"} adds the EV SoC to the SoC panel (target dashed, away
+    hours shaded, a shield marker in hours the safety shield overrode the policy) and the EV charging to the energy panel.
+    """
     n = len(selected)
     hours = profile["hour"].to_numpy()
     played = hours < n
@@ -268,6 +309,28 @@ def live_charts(
                             marker={"size": 6}, legendgroup=name,
                             hovertemplate=f"{name}: %{{y:.0f}} %<extra></extra>")  # fmt: skip
 
+    if ev is not None:
+        fig.add_hline(y=100 * ev["target_soc"], line={"color": EV_COLOUR, "width": 1.5, "dash": "dash"}, row=2, col=1,
+                      annotation_text="EV target", annotation_position="bottom right",
+                      annotation_font={"size": 10, "color": EV_COLOUR})  # fmt: skip
+        if ev["departure_hour"] is not None:
+            fig.add_vrect(x0=ev["departure_hour"] - 0.5, x1=ev["arrival_hour"] - 0.5, fillcolor=_rgba(MUTED, 0.16),
+                          line_width=0, layer="below", row=2, col=1, annotation_text="EV away",
+                          annotation_position="top left", annotation_font={"size": 10, "color": MUTED},
+                          exclude_empty_subplots=False)  # fmt: skip
+        for hist, name, dash, width in ((compare, compare_name, "dot", 2), (selected, selected_name, "solid", 3)):
+            if not hist.empty and "ev_soc" in hist:
+                fig.add_scatter(x=hist["hour"], y=100 * hist["ev_soc"], row=2, col=1, mode="lines+markers",
+                                name=f"EV · {name}", line={"color": EV_COLOUR, "width": width, "dash": dash},
+                                marker={"size": 5}, legendgroup=f"ev-{name}",
+                                hovertemplate=f"EV ({name}): %{{y:.0f}} %<extra></extra>")  # fmt: skip
+        if not selected.empty and "shield_override" in selected:
+            hit = selected[selected["shield_override"]]
+            if not hit.empty:
+                fig.add_scatter(x=hit["hour"], y=100 * hit["ev_soc"], row=2, col=1, mode="text", text="🛡",
+                                textfont={"size": 18}, name="safety shield", showlegend=False,
+                                hovertemplate="🛡 shield forced FAST<extra></extra>")  # fmt: skip
+
     # (c) PV area, load line (played solid, future faint) and battery bars.
     for mask, alpha, show in ((played, 1.0, True), (~played | (hours == n - 1), FUTURE_OPACITY, False)):
         if mask.any():
@@ -283,6 +346,10 @@ def live_charts(
         fig.add_bar(x=selected["hour"], y=e, row=3, col=1, name="battery", showlegend=False,
                     marker={"color": np.where(e >= 0, BATTERY, ORANGE)},
                     hovertemplate="battery %{y:+.2f} kWh<extra></extra>")  # fmt: skip
+
+    if ev is not None and not selected.empty and "ev_charge_kwh" in selected:
+        fig.add_bar(x=selected["hour"], y=selected["ev_charge_kwh"], row=3, col=1, name="EV charging", showlegend=False,
+                    marker={"color": EV_COLOUR}, hovertemplate="EV charging %{y:.2f} kWh<extra></extra>")  # fmt: skip
 
     # (d) cost race with the gap filled green (selected cheaper) or red (more expensive).
     if not selected.empty and not compare.empty:

@@ -75,7 +75,9 @@ def test_layer_a_val_reference_numbers(cfg_a: HouseholdConfig) -> None:
     assert evaluate("lp", env=env)["net_cost_eur"].mean() == pytest.approx(0.2765, abs=5e-5)
 
 
-def test_layer_a_obs_is_prefix_of_layer_b_obs(sample: pd.DataFrame, cfg_a: HouseholdConfig, cfg_b: HouseholdConfig) -> None:
+def test_layer_a_obs_is_prefix_of_layer_b_obs(
+    sample: pd.DataFrame, cfg_a: HouseholdConfig, cfg_b: HouseholdConfig
+) -> None:
     opts = {"date": "2024-01-03", "soc": 0.5}
     obs_a, _ = FlexHomeEnv(data=sample, split="train", config=cfg_a).reset(seed=1, options=opts)
     obs_b, _ = FlexHomeEnv(data=sample, split="train", config=cfg_b).reset(seed=1, options={**opts, "ev_soc": 0.5})
@@ -88,7 +90,9 @@ def test_config_layer_b_inherits_default(cfg_a: HouseholdConfig, cfg_b: Househol
     assert cfg_a.battery == cfg_b.battery and cfg_b.ev.max_power_kw == 11 and cfg_b.ev.target_soc == 0.8
 
 
-def test_check_env_layer_a_b_and_flattened(sample: pd.DataFrame, cfg_a: HouseholdConfig, cfg_b: HouseholdConfig) -> None:
+def test_check_env_layer_a_b_and_flattened(
+    sample: pd.DataFrame, cfg_a: HouseholdConfig, cfg_b: HouseholdConfig
+) -> None:
     check_env(FlexHomeEnv(data=sample, split="train", config=cfg_a), skip_render_check=True)
     check_env(env_b(sample, cfg_b), skip_render_check=True)
     check_env(FlattenEVAction(env_b(sample, cfg_b)).unwrapped, skip_render_check=True)
@@ -223,7 +227,6 @@ def test_rules_reach_the_target_and_order_by_cost(sample: pd.DataFrame, cfg_b: H
 
 
 def test_viewer_layer_b_policies_and_ev_card(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
-    from flexpilot.app_figures import ev_card_html
     from flexpilot.app_support import LiveEpisode, discover_policies
 
     specs = discover_policies(layer="B")
@@ -234,14 +237,14 @@ def test_viewer_layer_b_policies_and_ev_card(sample: pd.DataFrame, cfg_b: Househ
         while ep.step() is not None:
             pass
         assert ep.hours_played == 24 and "ev_charge_kwh" in ep.rows[-1], label
-    html = ev_card_html(ep.rows[10], ep.rows[10]["ev_soc"], cfg_b.ev, env.ev_schedule)
-    assert "EV" in html and "kW" in html
 
 
 # ---------------------------------------------------------------------------------------
 # Consistent EV start state and the LP without battery grid charging
 # ---------------------------------------------------------------------------------------
-def test_ev_start_soc_follows_the_formula(monkeypatch: pytest.MonkeyPatch, sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+def test_ev_start_soc_follows_the_formula(
+    monkeypatch: pytest.MonkeyPatch, sample: pd.DataFrame, cfg_b: HouseholdConfig
+) -> None:
     import flexpilot.env.ev_schedule as sched
 
     day = dt.date(2025, 3, 4)
@@ -299,7 +302,9 @@ def test_lp_without_battery_grid_charge_never_grid_charges(sample: pd.DataFrame,
 class _StubEnv:
     """Minimal env interface for the rules: hand-made prices, EV state and PV."""
 
-    def __init__(self, t: int, prices: list[float], departure: int | None, needed_kwh: float, pv_surplus_kw: float = 0.0):
+    def __init__(
+        self, t: int, prices: list[float], departure: int | None, needed_kwh: float, pv_surplus_kw: float = 0.0
+    ):
         from types import SimpleNamespace
 
         self.t = t
@@ -361,3 +366,52 @@ def test_smart_pv_never_misses_the_target_on_the_sample(sample: pd.DataFrame, cf
     for cls in (EVSmartPVPolicy, EVSmartPVDayPlanPolicy):
         days = evaluate(cls(cfg_b), env=env)
         assert days["ev_shortfall_kwh"].sum() == pytest.approx(0.0, abs=1e-6), cls.__name__
+
+
+def test_viewer_ev_helpers_and_flow_arrows_add_up(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    from flexpilot.agents.shield import EVSafetyShield
+    from flexpilot.app_figures import ev_kpi, ev_view, flow_figure, live_charts
+    from flexpilot.app_support import LiveEpisode
+    from flexpilot.env.flows import energy_flows
+
+    env = env_b(sample, cfg_b)
+    ep = LiveEpisode(env, EVSafetyShield(EVImmediatePolicy(cfg_b), cfg_b), env.days[1], 0.5, 0)
+    env._ev_day = EVDay(env.date, 7, 17, 5.0)
+    while ep.step() is not None:
+        pass
+    rows = ep.rows
+    start = env.ev_start_soc
+    home = ev_view(rows[3], cfg_b.ev, env.ev_schedule, start)
+    assert home["at_home"] and home["departs"] == 7 and ev_kpi(home)[1].endswith("departs 07:00")
+    away = ev_view(rows[10], cfg_b.ev, env.ev_schedule, start)
+    assert not away["at_home"] and away["returns"] == 17 and "away, back ~17:00" in ev_kpi(away)[1]
+    for row in rows:  # grid import = house + battery charge + EV from the grid
+        fl = energy_flows(row["pv_kw"], row["load_kw"], row["battery_grid_kwh"])
+        assert row["import_kwh"] == pytest.approx(
+            fl["grid_house"] + fl["grid_battery"] + row["ev_charge_grid_kwh"], abs=1e-9
+        )
+    charging = next(r for r in rows if r["ev_charge_grid_kwh"] > 0.1)
+    fig = flow_figure(
+        charging, charging["soc"], 0.1, 0.95, "x", 5.0, ev=ev_view(charging, cfg_b.ev, env.ev_schedule, start)
+    )
+    texts = [a.text for a in fig.layout.annotations]
+    assert any("🚗" in t for t in texts) and f"<b>{charging['ev_charge_grid_kwh']:.2f} kWh</b>" in texts
+    assert not any("incl. EV" in t for t in texts)
+    away_fig = flow_figure(rows[10], rows[10]["soc"], 0.1, 0.95, "x", 5.0, ev=away)
+    assert any("away (back ~17:00)" in a.text for a in away_fig.layout.annotations)
+    assert not any(
+        "🚗" in a.text for a in flow_figure(rows[10], 0.5, 0.1, 0.95).layout.annotations
+    )  # Layer A: no EV node
+    shield_row = dict(rows[3], shield_override=True)
+    assert any(
+        "shield" in a.text
+        for a in flow_figure(
+            shield_row, 0.5, 0.1, 0.95, ev=ev_view(shield_row, cfg_b.ev, env.ev_schedule, start)
+        ).layout.annotations
+    )
+    profile = env.day_inputs().assign(
+        window="standard", buy_price=0.3, day_ahead_eur_kwh=0.1, feed_in_eur_per_kwh=0.08, feed_in_price=0.08
+    )
+    charts = live_charts(profile, ep.history(), ep.history(), "a", "b", 0.1, 0.95,
+                         ev={"target_soc": 0.8, "departure_hour": 7, "arrival_hour": 17})  # fmt: skip
+    assert any(t.name == "EV charging" for t in charts.data) and any("EV" in (t.name or "") for t in charts.data)

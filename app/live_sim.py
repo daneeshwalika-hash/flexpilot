@@ -18,6 +18,7 @@ import streamlit as st
 from flexpilot.app_figures import (
     BATTERY,
     COMPARE,
+    EV_COLOUR,
     EXPORT,
     GRID,
     LEVEL_COLOURS,
@@ -25,7 +26,8 @@ from flexpilot.app_figures import (
     ORANGE,
     RED,
     SOLAR,
-    ev_card_html,
+    ev_kpi,
+    ev_view,
     flow_figure,
     live_charts,
 )
@@ -196,7 +198,6 @@ kpi_ph = st.empty()
 left, right = st.columns([1.0, 1.45], gap="medium")
 with left:
     flow_ph = st.empty()
-    ev_ph = st.empty()
     info_ph = st.empty()
 with right:
     charts_ph = st.empty()
@@ -259,15 +260,20 @@ def render() -> None:
         kpi("Savings (Ersparnis)", f"{eur:+.2f} €", BATTERY if eur >= 0 else RED, pct_txt,
             "up" if eur > 0 else "down" if eur < 0 else ""),
     ]  # fmt: skip
-    kpi_ph.markdown(f"<div class='fp-kpis'>{''.join(cards)}</div>", unsafe_allow_html=True)
+    ev = None
+    grid_style = ""
+    if layer == "B":  # EV SoC card as 8th KPI, EV node in the flow diagram
+        ev = ev_view(last, cfg.ev, sel.env.ev_schedule, sel.env.ev_start_soc)
+        value, detail = ev_kpi(ev)
+        cards.append(kpi("EV SoC 🚗" + (" 🛡" if ev["shield"] else ""), value, EV_COLOUR if ev["at_home"] else MUTED, detail))
+        grid_style = " style='grid-template-columns: repeat(8, minmax(0,1fr))'"
+    kpi_ph.markdown(f"<div class='fp-kpis'{grid_style}>{''.join(cards)}</div>", unsafe_allow_html=True)
 
     hour_label = f"{h:02d}:00–{h + 1:02d}:00 · {policy_name}" if n else policy_name
-    flow_ph.plotly_chart(flow_figure(last, soc, bat.soc_min, bat.soc_max, hour_label, bat.max_power_kw), width="stretch",
-                         key=f"flow_{n}_{time.monotonic_ns()}", config={"displayModeBar": False})  # fmt: skip
+    flow_ph.plotly_chart(flow_figure(last, soc, bat.soc_min, bat.soc_max, hour_label, bat.max_power_kw, ev=ev),
+                         width="stretch", key=f"flow_{n}_{time.monotonic_ns()}",
+                         config={"displayModeBar": False})  # fmt: skip
     pills = "".join(f"<span class='fp-pill' style='background:{c}'>{k}</span>" for k, c in LEVEL_COLOURS.items())
-    if layer == "B":
-        ev_ph.markdown(ev_card_html(last, last["ev_soc"] if last else sel.env.ev_soc, cfg.ev, sel.env.ev_schedule),
-                       unsafe_allow_html=True)  # fmt: skip
     info_ph.markdown(
         f"<div class='fp-card'><b>Price level</b> (vs. this day's terciles): {pills}<br>"
         f"<span style='color:{MUTED};font-size:.85rem'>Arrow width ∝ kWh this hour · "
@@ -277,7 +283,11 @@ def render() -> None:
         f"{100 * bat.soc_max:.0f} %</span></div>",
         unsafe_allow_html=True,
     )
-    fig = live_charts(profile, sel.history(), cmp_.history(), policy_name, compare_name, bat.soc_min, bat.soc_max)
+    sched = sel.env.ev_schedule
+    ev_chart = ({"target_soc": cfg.ev.target_soc, "departure_hour": sched.departure_hour,
+                 "arrival_hour": sched.arrival_hour} if layer == "B" else None)  # fmt: skip
+    fig = live_charts(profile, sel.history(), cmp_.history(), policy_name, compare_name, bat.soc_min, bat.soc_max,
+                      ev=ev_chart)  # fmt: skip
     charts_ph.plotly_chart(fig, width="stretch", key=f"charts_{n}_{time.monotonic_ns()}",
                            config={"displayModeBar": False})  # fmt: skip
 
@@ -302,7 +312,8 @@ def render_summary() -> None:
     ]  # fmt: skip
     if layer == "B":
         rows += [("EV charged (kWh, wallbox)", f"{s['ev_charge_kwh']:.1f}", f"{c['ev_charge_kwh']:.1f}"),
-                 ("EV shortfall at departure (kWh)", f"{s['ev_shortfall_kwh']:.1f}", f"{c['ev_shortfall_kwh']:.1f}")]  # fmt: skip
+                 ("EV shortfall at departure (kWh)", f"{s['ev_shortfall_kwh']:.1f}", f"{c['ev_shortfall_kwh']:.1f}"),
+                 ("🛡 Shield overrides (hours)", f"{s['shield_overrides']:.0f}", f"{c['shield_overrides']:.0f}")]  # fmt: skip
     body = "".join(f"<tr><td>{a}</td><td>{b}</td><td>{d}</td></tr>" for a, b, d in rows)
     with summary_ph.container():
         st.markdown(
