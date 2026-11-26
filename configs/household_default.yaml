@@ -56,8 +56,31 @@ grid_fee:
     eur_per_kwh: 0.1190
     hours: [9, 10, 17, 18, 19]
 
+# Layer B: electric vehicle. enabled=false keeps the environment exactly as in Layer A;
+# configs/household_layer_b.yaml sets enabled=true on top of this file.
 ev:
-  enabled: false  # Layer B
+  enabled: false
+  capacity_kwh: 60
+  max_power_kw: 11  # wallbox
+  charging_efficiency: 0.90
+  soc_min: 0.0
+  soc_max: 1.0
+  target_soc: 0.80  # required at every departure
+  shortfall_price_eur_per_kwh: 0.79  # public fast-charging replacement cost per kWh missing at departure
+  start_soc_train_range: [0.3, 0.7]  # uniform at reset in training
+  start_soc_eval: 0.5
+  schedule:  # random trips, deterministic per date: seed = (base_seed, date)
+    base_seed: 2026
+    weekday_departure_hours: [6, 8]  # uniform integer, inclusive
+    weekday_arrival_hours: [17, 19]
+    weekday_trip_kwh_mean: 7.2
+    weekday_trip_kwh_std: 2.0
+    weekend_trip_probability: 0.5
+    weekend_departure_hours: [10, 12]
+    weekend_arrival_hours: [15, 17]
+    weekend_trip_kwh_mean: 10.0
+    weekend_trip_kwh_std: 3.0
+    trip_kwh_clip: [3.0, 15.0]
 
 heat_pump:
   enabled: false  # Layer C

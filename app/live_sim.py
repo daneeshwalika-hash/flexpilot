@@ -25,6 +25,7 @@ from flexpilot.app_figures import (
     ORANGE,
     RED,
     SOLAR,
+    ev_card_html,
     flow_figure,
     live_charts,
 )
@@ -41,6 +42,7 @@ from flexpilot.app_support import (
     savings,
 )
 from flexpilot.config import load_config
+from flexpilot.data.loaders import PROJECT_ROOT
 from flexpilot.data.splits import load_hourly, split_days
 
 st.set_page_config(page_title="FlexPilot Live", page_icon="🔋", layout="wide", initial_sidebar_state="expanded")
@@ -103,11 +105,14 @@ def get_best_day(split: str) -> dt.date:
 
 
 df = get_data()
-cfg = load_config()
-policies = discover_policies()
+state = st.session_state
+LAYER_B_CONFIG = PROJECT_ROOT / "configs" / "household_layer_b.yaml"
+layer = st.sidebar.radio("Layer", ["A", "B"], horizontal=True, key="layer",
+                         help="A = home battery · B = battery + electric vehicle (EV)")  # fmt: skip
+cfg = load_config(LAYER_B_CONFIG) if layer == "B" else load_config()
+policies = discover_policies(layer=layer)
 labels = list(policies)
 bat = cfg.battery
-state = st.session_state
 
 
 # ---------------------------------------------------------------------------------------
@@ -119,7 +124,8 @@ def _pick_best_day() -> None:
 
 with st.sidebar:
     st.markdown("## 🔋 FlexPilot")
-    st.caption("Live home energy simulator · Layer A (home battery / Heimspeicher)")
+    st.caption("Live home energy simulator · " + ("Layer B (battery + EV)" if layer == "B"
+                                                   else "Layer A (home battery / Heimspeicher)"))  # fmt: skip
     split = st.selectbox("Split (Datensatz-Teil)", ["val", "train", "test"], key="split")
     days = get_days(split)
     if "date" not in state or state.date not in days:
@@ -132,7 +138,7 @@ with st.sidebar:
 
     st.divider()
     policy_name = st.selectbox("Policy (Strategie)", labels, index=0)
-    compare_name = st.selectbox("Compare with (Vergleich)", labels, index=labels.index(IDLE))
+    compare_name = st.selectbox("Compare with (Vergleich)", labels, index=labels.index(IDLE) if IDLE in labels else 0)
     soc0 = st.slider("Start SoC (Ladezustand)", bat.soc_min, bat.soc_max, 0.5, 0.05, format="%.2f")
     noise = st.slider("Forecast noise (Prognosefehler σ)", 0.0, 0.5, float(cfg.forecast_noise), 0.01)
     speed = st.slider("Speed (s per hour)", 0.2, 2.0, 0.6, 0.1)
@@ -150,7 +156,7 @@ with st.sidebar:
 # ---------------------------------------------------------------------------------------
 # Session state: two episodes (selected and compare policy) on the same day
 # ---------------------------------------------------------------------------------------
-params = (split, state.date, policy_name, compare_name, round(soc0, 4), round(noise, 4), seed)
+params = (layer, split, state.date, policy_name, compare_name, round(soc0, 4), round(noise, 4), seed)
 
 
 def new_episodes() -> None:
@@ -190,6 +196,7 @@ kpi_ph = st.empty()
 left, right = st.columns([1.0, 1.45], gap="medium")
 with left:
     flow_ph = st.empty()
+    ev_ph = st.empty()
     info_ph = st.empty()
 with right:
     charts_ph = st.empty()
@@ -258,6 +265,9 @@ def render() -> None:
     flow_ph.plotly_chart(flow_figure(last, soc, bat.soc_min, bat.soc_max, hour_label, bat.max_power_kw), width="stretch",
                          key=f"flow_{n}_{time.monotonic_ns()}", config={"displayModeBar": False})  # fmt: skip
     pills = "".join(f"<span class='fp-pill' style='background:{c}'>{k}</span>" for k, c in LEVEL_COLOURS.items())
+    if layer == "B":
+        ev_ph.markdown(ev_card_html(last, last["ev_soc"] if last else sel.env.ev_soc, cfg.ev, sel.env.ev_schedule),
+                       unsafe_allow_html=True)  # fmt: skip
     info_ph.markdown(
         f"<div class='fp-card'><b>Price level</b> (vs. this day's terciles): {pills}<br>"
         f"<span style='color:{MUTED};font-size:.85rem'>Arrow width ∝ kWh this hour · "
@@ -290,6 +300,9 @@ def render_summary() -> None:
          f"{c['import_kwh']:.1f} / {c['export_kwh']:.1f}"),
         ("Safety-layer clips", f"{s['clipped_steps']:.0f}", f"{c['clipped_steps']:.0f}"),
     ]  # fmt: skip
+    if layer == "B":
+        rows += [("EV charged (kWh, wallbox)", f"{s['ev_charge_kwh']:.1f}", f"{c['ev_charge_kwh']:.1f}"),
+                 ("EV shortfall at departure (kWh)", f"{s['ev_shortfall_kwh']:.1f}", f"{c['ev_shortfall_kwh']:.1f}")]  # fmt: skip
     body = "".join(f"<tr><td>{a}</td><td>{b}</td><td>{d}</td></tr>" for a, b, d in rows)
     with summary_ph.container():
         st.markdown(

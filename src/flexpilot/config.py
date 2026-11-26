@@ -77,6 +77,40 @@ class OptionalDevice:
 
 
 @dataclass(frozen=True)
+class EVSchedule:
+    """Random trips of the electric vehicle (generated per date, see ``flexpilot.env.ev_schedule``)."""
+
+    base_seed: int = 2026
+    weekday_departure_hours: tuple[int, int] = (6, 8)  # uniform integer, inclusive
+    weekday_arrival_hours: tuple[int, int] = (17, 19)
+    weekday_trip_kwh_mean: float = 7.2
+    weekday_trip_kwh_std: float = 2.0
+    weekend_trip_probability: float = 0.5
+    weekend_departure_hours: tuple[int, int] = (10, 12)
+    weekend_arrival_hours: tuple[int, int] = (15, 17)
+    weekend_trip_kwh_mean: float = 10.0
+    weekend_trip_kwh_std: float = 3.0
+    trip_kwh_clip: tuple[float, float] = (3.0, 15.0)
+
+
+@dataclass(frozen=True)
+class EVConfig:
+    """Electric vehicle (Layer B). ``enabled=False`` leaves the environment exactly as in Layer A."""
+
+    enabled: bool = False
+    capacity_kwh: float = 60.0
+    max_power_kw: float = 11.0  # wallbox
+    charging_efficiency: float = 0.90
+    soc_min: float = 0.0
+    soc_max: float = 1.0
+    target_soc: float = 0.80  # required at every departure
+    shortfall_price_eur_per_kwh: float = 0.79  # public fast-charging replacement cost
+    start_soc_train_range: tuple[float, float] = (0.3, 0.7)  # uniform at reset in training
+    start_soc_eval: float = 0.5
+    schedule: EVSchedule = EVSchedule()
+
+
+@dataclass(frozen=True)
 class HouseholdConfig:
     location: Location
     pv_kwp: float
@@ -88,7 +122,7 @@ class HouseholdConfig:
     levies: tuple[tuple[str, float], ...]  # (name, net EUR/kWh) components
     supplier_margin_eur_per_kwh: float
     grid_fee: GridFee
-    ev: OptionalDevice
+    ev: EVConfig
     heat_pump: OptionalDevice
     episode_hours: int
     gamma: float
@@ -141,15 +175,53 @@ def _validate(cfg: HouseholdConfig) -> None:
     hours = sorted(h for w in (cfg.grid_fee.low, cfg.grid_fee.standard, cfg.grid_fee.high) for h in w.hours)
     _require(hours == list(range(24)), "grid_fee windows must cover each hour 0-23 exactly once")
     q = cfg.grid_fee.active_quarters
+    ev = cfg.ev
+    _require(ev.capacity_kwh > 0 and ev.max_power_kw > 0, "ev: capacity and power must be > 0")
+    _require(0.0 < ev.charging_efficiency <= 1.0, "ev: charging_efficiency must be in (0, 1]")
+    _require(0.0 <= ev.soc_min < ev.soc_max <= 1.0, "ev: need 0 <= soc_min < soc_max <= 1")
+    _require(ev.soc_min <= ev.target_soc <= ev.soc_max, "ev: target_soc must lie within the SoC limits")
+    _require(ev.shortfall_price_eur_per_kwh >= 0, "ev: shortfall price must be >= 0")
+    _require(ev.start_soc_train_range[0] <= ev.start_soc_train_range[1], "ev: invalid start_soc_train_range")
+    for lo, hi in (ev.schedule.weekday_departure_hours, ev.schedule.weekday_arrival_hours,
+                   ev.schedule.weekend_departure_hours, ev.schedule.weekend_arrival_hours):  # fmt: skip
+        _require(0 <= lo <= hi <= 23, "ev.schedule: hour ranges must be within 0..23")
+    _require(
+        ev.schedule.weekday_departure_hours[1] < ev.schedule.weekday_arrival_hours[0]
+        and ev.schedule.weekend_departure_hours[1] < ev.schedule.weekend_arrival_hours[0],
+        "ev.schedule: a trip must end after it starts (latest departure < earliest arrival)",
+    )
     _require(
         len(set(q)) == len(q) and set(q) <= {1, 2, 3, 4}, "grid_fee.active_quarters must be distinct values in 1..4"
     )
 
 
-def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
-    """Load and validate a household config from a YAML file."""
+def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _read_yaml(path: Path) -> Any:
+    """YAML mapping; a ``base: other.yaml`` key (relative path) is loaded first and deep-merged under this file."""
     with open(path, encoding="utf-8") as fh:
         raw = yaml.safe_load(fh)
+    if isinstance(raw, dict) and "base" in raw:
+        raw = dict(raw)
+        base = _read_yaml(path.parent / str(raw.pop("base")))
+        raw = _deep_merge(base, raw)
+    return raw
+
+
+def _ev_config(raw: dict[str, Any]) -> EVConfig:
+    sched = {k: (tuple(v) if isinstance(v, list) else v) for k, v in raw.get("schedule", {}).items()}
+    flat = {k: (tuple(v) if isinstance(v, list) else v) for k, v in raw.items() if k != "schedule"}
+    return EVConfig(**flat, schedule=EVSchedule(**sched))
+
+
+def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
+    """Load and validate a household config from a YAML file (optionally with ``base:`` inheritance)."""
+    raw = _read_yaml(Path(path))
     _require(isinstance(raw, dict), "Config root must be a mapping")
     try:
         loc = _section(raw, "location")
@@ -170,7 +242,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
                 high=_fee_window(fee, "high"),
                 active_quarters=tuple(int(q) for q in fee.get("active_quarters", [1, 2, 3, 4])),
             ),
-            ev=OptionalDevice(bool(_section(raw, "ev").get("enabled", False))),
+            ev=_ev_config(_section(raw, "ev")),
             heat_pump=OptionalDevice(bool(_section(raw, "heat_pump").get("enabled", False))),
             episode_hours=int(raw["episode_hours"]),
             gamma=float(raw["gamma"]),

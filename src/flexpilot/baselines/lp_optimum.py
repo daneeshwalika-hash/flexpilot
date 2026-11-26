@@ -12,6 +12,12 @@ which is exactly the negative episode return of FlexHomeEnv. Like the env's mode
 never discharges into the grid (discharge_t <= house deficit_t), but it may charge from PV or
 grid at any continuous rate up to max power.
 
+Layer B (EV): continuous EV charging power 0..wallbox power in the hours the EV is home, EV energy dynamics
+(charging efficiency, trip energy subtracted on arrival), a soft departure constraint (shortfall variable x
+shortfall price) and the same asymmetric terminal value of the EV energy change as the env (grid-side, no V2G).
+The continuous EV power (the env only has OFF / PV_ONLY / FAST) is a RELAXATION, so the Layer B LP is still a
+valid upper bound for the discrete modes.
+
 UPPER BOUND, NOT ACHIEVABLE IN REALITY: the battery energy is continuous (the agent only has 5
 modes) and PV, load and prices of the whole day are known perfectly in advance. Real
 controllers, rules and RL agents can approach this value but never beat it.
@@ -36,8 +42,9 @@ import numpy.typing as npt
 import pandas as pd
 import pulp
 
-from flexpilot.config import HouseholdConfig
+from flexpilot.config import EVConfig, HouseholdConfig
 from flexpilot.env import FlexHomeEnv
+from flexpilot.env.ev_schedule import EVDay
 from flexpilot.env.flex_home_env import CONTINUOUS_MODE, Mode, terminal_value
 from flexpilot.env.safety import clip_battery_energy
 
@@ -61,6 +68,9 @@ def solve_day(
     start_soc: float,
     date: dt.date | str = "",
     time_limit_s: float = TIME_LIMIT_S,
+    ev_cfg: EVConfig | None = None,
+    ev_day: EVDay | None = None,
+    ev_start_soc: float = 0.5,
 ) -> LPResult:
     """Solve one day with perfect foresight.
 
@@ -69,6 +79,7 @@ def solve_day(
             (as returned by ``FlexHomeEnv.day_inputs()``).
         cfg: household config (battery limits, wear cost).
         start_soc: SoC at 00:00.
+        ev_cfg, ev_day, ev_start_soc: Layer B only (EV config, the day's trip and the EV SoC at 00:00).
     """
     b = cfg.battery
     n = len(day)
@@ -96,13 +107,39 @@ def solve_day(
     deficit = prob.add_variable("delta_e_deficit", lowBound=0, upBound=e_range)
     is_surplus = prob.add_variable("is_surplus", lowBound=0, upBound=1, cat="Binary")
 
+    use_ev = ev_cfg is not None and ev_cfg.enabled
+    ev_kw: list[float] = [0.0] * n
+    evc: list[pulp.LpVariable] = []
+    if use_ev:
+        assert ev_cfg is not None and ev_day is not None
+        p_ev, eta_ev, cap_ev = ev_cfg.max_power_kw, ev_cfg.charging_efficiency, ev_cfg.capacity_kwh
+        ev_range = (ev_cfg.soc_max - ev_cfg.soc_min) * cap_ev
+        ev_kw = [p_ev] * n
+        evc = [prob.add_variable(f"ev_charge_{t}", lowBound=0, upBound=p_ev if ev_day.at_home(t) else 0.0) for t in T]
+        e_ev = [prob.add_variable(f"ev_energy_{t}", lowBound=ev_cfg.soc_min * cap_ev, upBound=ev_cfg.soc_max * cap_ev)
+                for t in range(n + 1)]  # fmt: skip
+        ev_surplus = prob.add_variable("ev_delta_e_surplus", lowBound=0, upBound=ev_range)
+        ev_deficit = prob.add_variable("ev_delta_e_deficit", lowBound=0, upBound=ev_range)
+        is_ev_surplus = prob.add_variable("is_ev_surplus", lowBound=0, upBound=1, cat="Binary")
+        shortfall = prob.add_variable("ev_shortfall_kwh", lowBound=0)
+        prob += e_ev[0] == ev_start_soc * cap_ev
+        for t in T:
+            trip = ev_day.trip_kwh if (ev_day.has_trip and t + 1 == ev_day.arrival_hour) else 0.0
+            prob += e_ev[t + 1] == e_ev[t] + eta_ev * evc[t] - trip
+        if ev_day.has_trip:
+            prob += shortfall >= ev_cfg.target_soc * cap_ev - e_ev[ev_day.departure_hour]
+        prob += e_ev[n] - e_ev[0] == ev_surplus - ev_deficit
+        prob += ev_surplus <= ev_range * is_ev_surplus
+        prob += ev_deficit <= ev_range * (1 - is_ev_surplus)
+
     prob += energy[0] == e0
     for t in T:
-        prob += imp[t] - exp[t] == load[t] - pv[t] + ch[t] - dis[t]  # energy balance at the meter
+        # energy balance at the meter (+ EV charging in Layer B)
+        prob += imp[t] - exp[t] == load[t] - pv[t] + ch[t] - dis[t] + (evc[t] if use_ev else 0.0)
         prob += energy[t + 1] == energy[t] + eta * ch[t] - (1 / eta) * dis[t]
         prob += ch[t] <= p_max * is_ch[t]
         prob += dis[t] <= p_max * (1 - is_ch[t])
-        big_m_imp = max(load[t] - pv[t], 0.0) + p_max + 1.0
+        big_m_imp = max(load[t] - pv[t], 0.0) + p_max + ev_kw[t] + 1.0
         big_m_exp = max(pv[t] - load[t], 0.0) + p_max + 1.0
         prob += imp[t] <= big_m_imp * is_imp[t]
         prob += exp[t] <= big_m_exp * (1 - is_imp[t])
@@ -113,7 +150,12 @@ def solve_day(
     bill = pulp.lpSum(buy[t] * imp[t] - feed[t] * exp[t] for t in T)
     wear = cfg.wear_cost_eur_per_kwh * pulp.lpSum(eta * ch[t] + (1 / eta) * dis[t] for t in T)
     terminal = eta * p_min * surplus - (p_mean / eta) * deficit  # = terminal_value(ΔE, ...)
-    prob += bill + wear - terminal
+    objective = bill + wear - terminal
+    if use_ev:
+        # EV: shortfall penalty and the env's asymmetric terminal value on the grid-side energy (eta = 1).
+        ev_terminal = (p_min * ev_surplus - p_mean * ev_deficit) / eta_ev
+        objective = objective + ev_cfg.shortfall_price_eur_per_kwh * shortfall - ev_terminal
+    prob += objective
 
     stats = prob.solve(pulp.HiGHS(msg=False, timeLimit=time_limit_s))
     # "Optimal", or e.g. a time-limit status with the best solution found so far.
@@ -123,17 +165,28 @@ def solve_day(
 
     c = np.array([v.value() for v in ch], dtype=float)
     d = np.array([v.value() for v in dis], dtype=float)
-    schedule = _schedule(day, cfg, start_soc, c - d, str(date))
+    ev_energy = np.array([v.value() for v in evc], dtype=float) if use_ev else None
+    schedule = _schedule(day, cfg, start_soc, c - d, str(date), ev_energy, ev_cfg if use_ev else None, ev_day,
+                         ev_start_soc)  # fmt: skip
+    objective = float(pulp.value(prob.objective)) if use_ev else float(-schedule["reward"].sum())
     return LPResult(
         cost_eur=float(schedule["cost_eur"].sum()),
-        objective_eur=float(-schedule["reward"].sum()),
+        objective_eur=objective,
         schedule=schedule,
         status=status,
     )
 
 
 def _schedule(
-    day: pd.DataFrame, cfg: HouseholdConfig, start_soc: float, battery_grid: npt.NDArray[np.float64], date: str
+    day: pd.DataFrame,
+    cfg: HouseholdConfig,
+    start_soc: float,
+    battery_grid: npt.NDArray[np.float64],
+    date: str,
+    ev_kwh: npt.NDArray[np.float64] | None = None,
+    ev_cfg: EVConfig | None = None,
+    ev_day: EVDay | None = None,
+    ev_start_soc: float = 0.5,
 ) -> pd.DataFrame:
     """Rebuild the hourly history (episode_history() columns) from the LP's battery energies."""
     b = cfg.battery
@@ -144,6 +197,9 @@ def _schedule(
                      b.soc_min * b.capacity_kwh, b.soc_max * b.capacity_kwh)  # fmt: skip
     soc = energy / b.capacity_kwh
     grid = day["load_kw"].to_numpy() - day["pv_kw"].to_numpy() + battery_grid
+    if ev_kwh is not None:
+        ev_kwh = np.where(np.abs(ev_kwh) < SNAP_KWH, 0.0, ev_kwh)
+        grid = grid + ev_kwh
     import_kwh, export_kwh = np.maximum(grid, 0.0), np.maximum(-grid, 0.0)
     buy, feed = day["buy_price"].to_numpy(), day["feed_in_price"].to_numpy()
     cost = buy * import_kwh - feed * export_kwh
@@ -175,6 +231,25 @@ def _schedule(
             "terminal_correction_eur": correction,
         }
     )
+    if ev_kwh is not None and ev_cfg is not None and ev_day is not None:
+        out["ev_charge_kwh"] = ev_kwh
+        soc_ev = [ev_start_soc]
+        for t in range(len(day)):
+            soc = soc_ev[-1] + ev_cfg.charging_efficiency * ev_kwh[t] / ev_cfg.capacity_kwh
+            if ev_day.has_trip and t + 1 == ev_day.arrival_hour:
+                soc -= ev_day.trip_kwh / ev_cfg.capacity_kwh
+            soc_ev.append(soc)
+        out["ev_soc"] = soc_ev[1:]
+        out["ev_at_home"] = [ev_day.at_home(t) for t in range(len(day))]
+        shortfall = np.zeros(len(day))
+        if ev_day.has_trip:
+            shortfall[ev_day.departure_hour - 1] = max(0.0, (ev_cfg.target_soc - soc_ev[ev_day.departure_hour]) * ev_cfg.capacity_kwh)  # type: ignore[operator]  # fmt: skip
+        out["ev_shortfall_kwh"] = shortfall
+        ev_delta_grid = (soc_ev[-1] - ev_start_soc) * ev_cfg.capacity_kwh / ev_cfg.charging_efficiency
+        ev_corr = np.zeros(len(day))
+        ev_corr[-1] = terminal_value(ev_delta_grid, 1.0, float(buy.min()), float(buy.mean()))
+        out["ev_terminal_correction_eur"] = ev_corr
+        out["reward"] = out["reward"] - shortfall * ev_cfg.shortfall_price_eur_per_kwh + ev_corr
     out.attrs.update(soc_min=b.soc_min, soc_max=b.soc_max, capacity_kwh=b.capacity_kwh)
     return out
 
@@ -182,6 +257,9 @@ def _schedule(
 def solve_env_day(env: FlexHomeEnv, start_soc: float | None = None) -> LPResult:
     """Solve the env's current episode day (call right after ``env.reset``)."""
     soc = env.battery.soc if start_soc is None else start_soc
+    if env.ev_enabled:
+        return solve_day(env.day_inputs(), env.cfg, soc, env.date, ev_cfg=env.cfg.ev, ev_day=env.ev_schedule,
+                         ev_start_soc=env.ev_soc)  # fmt: skip
     return solve_day(env.day_inputs(), env.cfg, soc, env.date)
 
 
@@ -205,13 +283,26 @@ class LPOptimumPolicy:
         assert self.result is not None
         return float(self.result.schedule["battery_grid_kwh"].iloc[env.t])
 
-    def act_kwh(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> float:
+    def act_kwh(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> float | tuple[float, float]:
         request = self._planned(env)
         # Remove solver round-off at the SoC limits so the safety layer does not flag a clip.
         feasible, _ = clip_battery_energy(request, env.battery, env.battery.soc)
-        return feasible if abs(feasible - request) < SNAP_KWH else request
+        battery = feasible if abs(feasible - request) < SNAP_KWH else request
+        if not env.ev_enabled:
+            return battery
+        assert self.result is not None
+        return battery, float(self.result.schedule["ev_charge_kwh"].iloc[env.t])  # Layer B: (battery, EV) kWh
 
-    def act(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> int:
+    def act(self, obs: npt.NDArray[np.float32] | None, env: FlexHomeEnv) -> int | npt.NDArray[np.int64]:
+        battery_mode = self._battery_mode(env)
+        if not env.ev_enabled:
+            return battery_mode
+        assert self.result is not None
+        ev = float(self.result.schedule["ev_charge_kwh"].iloc[env.t])  # closest EV mode of the planned energy
+        ev_mode = 0 if ev <= SNAP_KWH else (2 if ev >= 0.5 * self.cfg.ev.max_power_kw else 1)
+        return np.array([battery_mode, ev_mode], dtype=np.int64)
+
+    def _battery_mode(self, env: FlexHomeEnv) -> int:
         planned = self._planned(env)
         now = env.current_inputs()
         surplus = max(now["pv_kw"] - now["load_kw"], 0.0)

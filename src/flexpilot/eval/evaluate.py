@@ -45,6 +45,16 @@ COLUMNS = [
     "grid_charge_last_hour_kwh",
 ]
 EQUAL_TOL_EUR = 1e-6  # per-day differences up to this count as "equal" (same as scripts/evaluate_baselines.py)
+EV_COLUMNS = [  # Layer B only
+    "ev_charge_kwh",  # wallbox-side energy
+    "ev_pv_kwh",
+    "ev_grid_kwh",
+    "ev_nt_kwh",  # charged in §14a NT hours
+    "ev_trip_kwh",
+    "ev_shortfall_kwh",
+    "ev_departures",
+    "ev_departures_below_target",
+]
 N_VAL_DAYS = 30  # fixed val days for learning curves / EvalCallback (Q-learning and PPO)
 
 
@@ -82,14 +92,19 @@ def as_policy(policy_or_lp: Any, cfg: HouseholdConfig) -> Any:
 
 def run_episode(env: FlexHomeEnv, policy: Any, date: str, start_soc: float, seed: int = 0) -> pd.DataFrame:
     """Play one day with ``policy`` and return the env's episode history."""
-    obs, _ = env.reset(seed=seed, options={"date": date, "soc": start_soc})
+    options: dict[str, Any] = {"date": date, "soc": start_soc}
+    if env.ev_enabled:
+        options["ev_soc"] = env.cfg.ev.start_soc_eval  # Layer B: EV starts every evaluation day at the same SoC
+    obs, _ = env.reset(seed=seed, options=options)
     if hasattr(policy, "reset"):
         policy.reset(env, seed)
     continuous = hasattr(policy, "act_kwh")
     done = False
     while not done:
         if continuous:
-            obs, _, terminated, truncated, _ = env.step_energy(policy.act_kwh(obs, env))
+            request = policy.act_kwh(obs, env)  # float (Layer A) or (battery, EV) kWh (Layer B)
+            step = env.step_energy(*request) if isinstance(request, tuple) else env.step_energy(request)
+            obs, _, terminated, truncated, _ = step
         else:
             obs, _, terminated, truncated, _ = env.step(policy.act(obs, env))
         done = terminated or truncated
@@ -113,7 +128,7 @@ def day_metrics(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, Any]:
     imp = float(hist["import_kwh"].sum())
     neg = float(hist.loc[hist["day_ahead_eur_kwh"] < 0, "import_kwh"].sum())
     throughput = float(hist["battery_kwh"].abs().sum())
-    return {
+    row = {
         "date": hist["date"].iloc[0],
         "cost_eur": float(hist["cost_eur"].sum()),
         "net_cost_eur": float(-hist["reward"].sum()),
@@ -128,6 +143,18 @@ def day_metrics(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, Any]:
         "battery_export_kwh": float(flows["battery_grid"].sum()),
         "grid_charge_last_hour_kwh": float(flows["grid_battery"].iloc[-1]),
     }
+    if "ev_charge_kwh" in hist:  # Layer B
+        row.update(
+            ev_charge_kwh=float(hist["ev_charge_kwh"].sum()),
+            ev_pv_kwh=float(hist["ev_charge_pv_kwh"].sum()),
+            ev_grid_kwh=float(hist["ev_charge_grid_kwh"].sum()),
+            ev_nt_kwh=float(hist.loc[hist["ev_in_nt"], "ev_charge_kwh"].sum()),
+            ev_trip_kwh=float(hist["ev_trip_kwh"].sum()),
+            ev_shortfall_kwh=float(hist["ev_shortfall_kwh"].sum()),
+            ev_departures=float(hist["ev_departures"].sum()),
+            ev_departures_below_target=float((hist["ev_shortfall_kwh"] > FLOW_EPS_KWH).sum()),
+        )
+    return row
 
 
 def evaluate(
@@ -160,7 +187,7 @@ def evaluate(
         day_metrics(run_episode(env, policy_or_lp, d.isoformat(), start_soc, seed), cfg.battery.capacity_kwh)
         for d in days
     ]
-    return pd.DataFrame(rows, columns=COLUMNS)
+    return pd.DataFrame(rows, columns=COLUMNS + (EV_COLUMNS if env.ev_enabled else []))
 
 
 def evaluate_with_hours(
@@ -179,7 +206,10 @@ def evaluate_with_hours(
     policy = as_policy(policy_or_lp, env.cfg)
     days = list(dates) if dates is not None else env.days
     hists = [run_episode(env, policy, d.isoformat(), start_soc, seed) for d in days]
-    per_day = pd.DataFrame([day_metrics(h, env.cfg.battery.capacity_kwh) for h in hists], columns=COLUMNS)
+    per_day = pd.DataFrame(
+        [day_metrics(h, env.cfg.battery.capacity_kwh) for h in hists],
+        columns=COLUMNS + (EV_COLUMNS if env.ev_enabled else []),
+    )
     return per_day, pd.concat(hists, ignore_index=True)
 
 
@@ -218,6 +248,25 @@ def grid_charge_stats(hourly: pd.DataFrame, cfg: HouseholdConfig) -> dict[str, f
     return out
 
 
+def ev_metrics(per_day: pd.DataFrame) -> dict[str, float]:
+    """Layer B EV metrics per day (empty in Layer A): charge kWh/day, PV and NT shares, shortfall, missed targets."""
+    if "ev_charge_kwh" not in per_day:
+        return {}
+    charge = float(per_day["ev_charge_kwh"].sum())
+    deps = float(per_day["ev_departures"].sum())
+    return {
+        "ev_charge_kwh_day": float(per_day["ev_charge_kwh"].mean()),
+        "ev_grid_kwh_day": float(per_day["ev_grid_kwh"].mean()),
+        "ev_pv_kwh_day": float(per_day["ev_pv_kwh"].mean()),
+        "ev_pv_share": float(per_day["ev_pv_kwh"].sum()) / charge if charge > 0 else 0.0,
+        "ev_nt_share": float(per_day["ev_nt_kwh"].sum()) / charge if charge > 0 else 0.0,
+        "ev_shortfall_kwh_day": float(per_day["ev_shortfall_kwh"].mean()),
+        "ev_departures_below_target": float(per_day["ev_departures_below_target"].sum()),
+        "ev_departures": deps,
+        "ev_below_target_pct": 100.0 * float(per_day["ev_departures_below_target"].sum()) / deps if deps > 0 else 0.0,
+    }
+
+
 def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_mean: float,
                 cfg: HouseholdConfig) -> dict[str, float]:  # fmt: skip
     """One strategy run on the split: cost, gap, paired comparison vs SC, cycles, grid charging."""
@@ -232,6 +281,7 @@ def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_m
         "days_equal": float((diff.abs() <= EQUAL_TOL_EUR).sum()),
         "cycles_day": per_day["equivalent_full_cycles"].mean(),
         **grid_charge_stats(hourly, cfg),
+        **ev_metrics(per_day),
     }
 
 
@@ -241,14 +291,24 @@ def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_m
 SC_NAME, LP_NAME = "SelfConsumption", "LP optimum"
 
 
+EV_REFERENCE_NAME = "EV_Immediate"  # Layer B comparison strategy (dumb charging), the analogue of SelfConsumption
+
+
+def reference_name(env: FlexHomeEnv) -> str:
+    """Strategy the optimality gap and the better/worse/equal counts refer to: SelfConsumption (A), EV_Immediate (B)."""
+    return EV_REFERENCE_NAME if env.ev_enabled else SC_NAME
+
+
 def _references(env: FlexHomeEnv, start_soc: float) -> dict[str, tuple[pd.DataFrame, pd.DataFrame]]:
-    """SelfConsumption and LP per-day / hourly results on all days of ``env`` (cached on the env)."""
-    from flexpilot.baselines.rules import SelfConsumptionPolicy  # local: rules imports the env package
+    """Reference strategy and LP per-day / hourly results on all days of ``env`` (cached on the env)."""
+    from flexpilot.baselines.ev_rules import EVImmediatePolicy  # local: the rules import the env package
+    from flexpilot.baselines.rules import SelfConsumptionPolicy
 
     cache: dict[Any, Any] = env.__dict__.setdefault("_brain_refs", {})
     if start_soc not in cache:
+        ref = EVImmediatePolicy(env.cfg) if env.ev_enabled else SelfConsumptionPolicy(env.cfg)
         cache[start_soc] = {
-            SC_NAME: evaluate_with_hours(SelfConsumptionPolicy(env.cfg), env, start_soc, final=True),
+            reference_name(env): evaluate_with_hours(ref, env, start_soc, final=True),
             LP_NAME: evaluate_with_hours(LPOptimumPolicy(env.cfg), env, start_soc, final=True),
         }
     return cache[start_soc]
@@ -261,7 +321,7 @@ def _subset_metrics(
     def sub(df: pd.DataFrame) -> pd.DataFrame:
         return df if dates is None else df[df["date"].isin(dates)]
 
-    sc = sub(refs[SC_NAME][0]).set_index("date")["net_cost_eur"]
+    sc = sub(refs[next(k for k in refs if k != LP_NAME)][0]).set_index("date")["net_cost_eur"]
     lp_mean = float(sub(refs[LP_NAME][0])["net_cost_eur"].mean())
     return run_metrics(sub(per_day), sub(hourly), sc, lp_mean, cfg)
 
@@ -309,7 +369,8 @@ def evaluate_strategy(
             per_seed[label].append({"seed": seed, "cost_eur_day": m["net_cost_eur_day"], "opt_gap": m["optimality_gap"],
                                     "better": m["days_better"], "worse": m["days_worse"], "equal": m["days_equal"],
                                     "grid_charge_kwh_day": m["grid_charge_kwh_day"],
-                                    "day_std": float(cost["net_cost_eur"].std())})  # fmt: skip
+                                    "day_std": float(cost["net_cost_eur"].std()),
+                                    **{k: v for k, v in m.items() if k.startswith("ev_")}})  # fmt: skip
     out: dict[str, dict[str, Any]] = {}
     for label, rows in per_seed.items():
         df = pd.DataFrame(rows)
@@ -320,6 +381,9 @@ def evaluate_strategy(
                    "opt_gap": float(df["opt_gap"].mean()), "better": float(df["better"].mean()),
                    "worse": float(df["worse"].mean()), "equal": float(df["equal"].mean()),
                    "grid_charge_kwh_day": float(df["grid_charge_kwh_day"].mean())}  # fmt: skip
+        for col in (c for c in df.columns if c.startswith("ev_")):
+            metrics[col] = float(df[col].mean())
+        metrics["reference"] = reference_name(env)
         if multi:
             metrics["opt_gap_std"] = float(df["opt_gap"].std(ddof=1))
             metrics["grid_charge_kwh_day_std"] = float(df["grid_charge_kwh_day"].std(ddof=1))
@@ -329,7 +393,7 @@ def evaluate_strategy(
             rec = brain.record_run(strategy=name, split=label, n_days=n_days, start_soc=start_soc, seeds=seed_list,
                                    metrics=metrics, per_seed=rows, script=script, config_path=config_path,
                                    model_path=model_paths, mlflow_run_id=mlflow_run_id, note=note, final=final,
-                                   path=runs_path)  # fmt: skip
+                                   path=runs_path, layer="B" if env.ev_enabled else "A")  # fmt: skip
         out[label] = rec
     if record and runs_path == brain.RUNS_PATH:
         brain.render_leaderboard()

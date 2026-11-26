@@ -70,6 +70,7 @@ def record_run(
     note: str = "",
     final: bool = False,
     path: Path = RUNS_PATH,
+    layer: str = "A",
 ) -> dict[str, Any]:
     """Append one run to the registry and return the record. Never rewrites earlier lines."""
     if split not in SPLITS:
@@ -85,6 +86,7 @@ def record_run(
         "script": script,
         "config_path": str(cfg_path.relative_to(PROJECT_ROOT)) if cfg_path.is_relative_to(PROJECT_ROOT) else str(cfg_path),
         "config_sha256": config_sha256(cfg_path) if cfg_path.exists() else "",
+        "layer": layer,
         "strategy": strategy,
         "split": split,
         "final": bool(final and split == "test"),
@@ -109,11 +111,14 @@ def load_runs(path: Path = RUNS_PATH) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def best_runs(split: str, path: Path = RUNS_PATH) -> list[dict[str, Any]]:
-    """Per strategy the run with the lowest mean cost on ``split``, cheapest first."""
+def best_runs(split: str, path: Path = RUNS_PATH, layer: str = "A") -> list[dict[str, Any]]:
+    """Per strategy the run with the lowest mean cost on ``split`` (of one layer), cheapest first.
+
+    Records written before layers existed count as layer A.
+    """
     best: dict[str, dict[str, Any]] = {}
     for r in load_runs(path):
-        if r["split"] != split or (split == "test" and not r.get("final")):
+        if r["split"] != split or r.get("layer", "A") != layer or (split == "test" and not r.get("final")):
             continue
         cur = best.get(r["strategy"])
         if cur is None or r["metrics"]["cost_eur_day_mean"] < cur["metrics"]["cost_eur_day_mean"]:
@@ -135,15 +140,27 @@ def _row(r: dict[str, Any]) -> str:
     return f"| {r['strategy']} | {cost} | {seeds} | {gap} | {bwe} | {grid} | {r['timestamp'][:10]} | {r['git_commit']}{dirty} |"
 
 
+def _row_b(r: dict[str, Any]) -> str:
+    """Layer B row: the Layer A cells plus EV charge and shortfall (kWh/day)."""
+    m = r["metrics"]
+    base = _row(r).rsplit(" | ", 2)  # [... | grid, date, commit |]
+    extra = f"{m.get('ev_charge_kwh_day', float('nan')):.1f} | {m.get('ev_shortfall_kwh_day', float('nan')):.2f}"
+    return f"{base[0]} | {extra} | {base[1]} | {base[2]}"
+
+
 def leaderboard_text(path: Path = RUNS_PATH) -> str:
     parts: list[str] = []
-    for split, title in LEADERBOARD_SPLITS:
-        runs = best_runs(split, path)
-        if not runs:
-            continue
-        parts += [f"**{title}** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)", "",
-                  "| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |",
-                  "|---|---:|---:|---:|---:|---:|---|---|", *[_row(r) for r in runs], ""]  # fmt: skip
+    for layer, layer_title in (("A", "Layer A (battery)"), ("B", "Layer B (battery + EV)")):
+        for split, title in LEADERBOARD_SPLITS:
+            runs = best_runs(split, path, layer)
+            if not runs:
+                continue
+            ref = "EV_Immediate" if layer == "B" else "SC"
+            head = "| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs " + ref + " | Grid kWh/day |"
+            head += " EV kWh/day | EV shortfall kWh/day | Date | Commit |" if layer == "B" else " Date | Commit |"
+            rows = [(_row_b if layer == "B" else _row)(r) for r in runs]
+            parts += [f"**{layer_title} - {title}** - best run per strategy (€/day net cost; ± over seeds if several "
+                      "seeds, else over days)", "", head, "|" + "---|" * (head.count("|") - 1), *rows, ""]  # fmt: skip
     return "\n".join(parts).rstrip() + "\n" if parts else "_no runs yet_\n"
 
 

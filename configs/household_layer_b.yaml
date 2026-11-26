@@ -1,0 +1,4 @@
+# Layer B: household with battery AND electric vehicle. Everything else is inherited from the default config.
+base: household_default.yaml
+ev:
+  enabled: true

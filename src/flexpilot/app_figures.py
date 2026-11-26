@@ -79,6 +79,30 @@ def _node(fig: go.Figure, x: float, y: float, emoji: str, name: str, colour: str
     )  # fmt: skip
 
 
+def ev_card_html(row: dict[str, Any] | None, ev_soc: float, ev_cfg: Any, schedule: Any) -> str:
+    """Layer B: HTML card with the EV (🚗): at home / away, SoC bar with the target marker, charging kW and source."""
+    hour = int(row["hour"]) + 1 if row else 0  # state at the end of the played hour
+    home = schedule.at_home(min(hour, 23))
+    charge = float(row["ev_charge_kwh"]) if row else 0.0
+    pv = float(row["ev_charge_pv_kwh"]) if row else 0.0
+    colour = BATTERY if home else MUTED
+    trip = (f"trip {schedule.departure_hour:02d}:00 → {schedule.arrival_hour:02d}:00, {schedule.trip_kwh:.1f} kWh"
+            if schedule.has_trip else "no trip today")  # fmt: skip
+    short = float(row["ev_shortfall_kwh"]) if row else 0.0
+    warn = f" · <span style='color:{RED}'>⚠ left {short:.1f} kWh short of target</span>" if short > 1e-6 else ""
+    return (
+        f"<div class='fp-card' style='margin-top:.5rem'><b>🚗 EV</b> · "
+        f"<span style='color:{colour}'>{'🏠 home' if home else '🛣 away'}</span> · "
+        f"charging <b>{charge:.1f} kW</b>" + (f" ({pv:.1f} from PV)" if charge > 0 else "") + f"{warn}"
+        f"<div style='position:relative;height:16px;background:#0B1020;border-radius:8px;margin:.4rem 0'>"
+        f"<div style='width:{100 * ev_soc:.0f}%;height:100%;border-radius:8px;background:{soc_colour(ev_soc)}'></div>"
+        f"<div style='position:absolute;left:{100 * ev_cfg.target_soc:.0f}%;top:-3px;height:22px;width:2px;"
+        f"background:{INK}'></div></div>"
+        f"<span style='color:{MUTED};font-size:.85rem'>SoC {100 * ev_soc:.0f} % (target {100 * ev_cfg.target_soc:.0f} % "
+        f"at departure) · {ev_cfg.capacity_kwh:.0f} kWh / {ev_cfg.max_power_kw:.0f} kW · {trip}</span></div>"
+    )
+
+
 def flow_figure(
     row: dict[str, Any] | None,
     soc: float,
@@ -119,7 +143,8 @@ def flow_figure(
     # Nodes. Import arrows are blue, export arrows purple.
     _node(fig, *NODES["pv"], "☀️", "PV", SOLAR, f"{pv:.2f} kW")
     _node(fig, *NODES["house"], "🏠", "House", INK, f"{load:.2f} kW")
-    grid_value = (f"import {import_kwh:.2f} kWh" if import_kwh > 0
+    ev_kwh = float(row.get("ev_charge_kwh", 0.0)) if row else 0.0  # Layer B: the EV is shown in its own card
+    grid_value = (f"import {import_kwh:.2f} kWh" + (f" (incl. EV {ev_kwh:.1f})" if ev_kwh > 0 else "") if import_kwh > 0
                   else f"export {export_kwh:.2f} kWh" if export_kwh > 0 else "0 kWh")  # fmt: skip
     _node(fig, *NODES["grid"], "⚡", "Grid", EXPORT if export_kwh > import_kwh else GRID, grid_value)
 

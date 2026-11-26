@@ -130,8 +130,9 @@ class _ResetAdapter:
         if hasattr(self.inner, "reset"):
             self.inner.reset(env, seed)
 
-    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
-        return int(self.inner.act(obs, env))
+    def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> Any:
+        action = self.inner.act(obs, env)
+        return action if isinstance(action, np.ndarray) else int(action)  # Layer B: [battery mode, EV mode]
 
     def __getattr__(self, name: str) -> Any:
         # Optional extras of the inner policy (e.g. act_kwh, result) stay visible.
@@ -155,8 +156,20 @@ def _hook(module: str, attr: str) -> Any | None:
         return None
 
 
-def discover_policies(models_dir: str | Path = MODELS_DIR) -> dict[str, PolicySpec]:
-    """All policies that can be run right now, in display order (label -> spec)."""
+def discover_policies_layer_b() -> dict[str, PolicySpec]:
+    """Layer B (battery + EV): the household without battery, the 3 EV rules and the LP optimum."""
+    ev_rules = importlib.import_module("flexpilot.baselines.ev_rules")
+    lp = importlib.import_module("flexpilot.baselines.lp_optimum").LPOptimumPolicy
+    specs = [PolicySpec(ev_rules.IDLE_EV_REFERENCE, lambda cfg: _ResetAdapter(ev_rules.idle_ev_reference(cfg)))]
+    specs += [PolicySpec(name, lambda cfg, c=cls: _ResetAdapter(c(cfg))) for name, cls in ev_rules.EV_RULES.items()]
+    specs.append(PolicySpec("LP optimum", lambda cfg: _ResetAdapter(lp(cfg))))
+    return {s.label: s for s in specs}
+
+
+def discover_policies(models_dir: str | Path = MODELS_DIR, layer: str = "A") -> dict[str, PolicySpec]:
+    """All policies that can be run right now, in display order (label -> spec). ``layer="B"``: EV rules + LP."""
+    if layer == "B":
+        return discover_policies_layer_b()
     models_dir = Path(models_dir)
     specs = [PolicySpec(RANDOM, lambda cfg: RandomPolicy()), PolicySpec(IDLE, lambda cfg: IdlePolicy())]
 
@@ -288,7 +301,10 @@ class LiveEpisode:
     def __init__(self, env: FlexHomeEnv, policy: Policy, date: dt.date, soc: float, seed: int) -> None:
         self.env = env
         self.policy = policy
-        self.obs, _ = env.reset(seed=seed, options={"date": date.isoformat(), "soc": soc})
+        options: dict[str, Any] = {"date": date.isoformat(), "soc": soc}
+        if env.ev_enabled:
+            options["ev_soc"] = env.cfg.ev.start_soc_eval
+        self.obs, _ = env.reset(seed=seed, options=options)
         policy.reset(env, seed)
         self.date = date
         self.start_soc = soc
@@ -304,7 +320,9 @@ class LiveEpisode:
         if self.done:
             return None
         if hasattr(self.policy, "act_kwh"):
-            self.obs, _, terminated, truncated, info = self.env.step_energy(self.policy.act_kwh(self.obs, self.env))
+            request = self.policy.act_kwh(self.obs, self.env)  # float, or (battery, EV) kWh in Layer B
+            step = self.env.step_energy(*request) if isinstance(request, tuple) else self.env.step_energy(request)
+            self.obs, _, terminated, truncated, info = step
         else:
             self.obs, _, terminated, truncated, info = self.env.step(self.policy.act(self.obs, self.env))
         prev = self.rows[-1]["cum_cost_eur"] if self.rows else 0.0
@@ -350,7 +368,12 @@ def episode_summary(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, float]
         return {"cost_eur": 0.0, "adjusted_cost_eur": 0.0, "cycles": 0.0, "kwh_bought_negative": 0.0,
                 "import_kwh": 0.0, "export_kwh": 0.0, "clipped_steps": 0.0}  # fmt: skip
     neg = hist["day_ahead_eur_kwh"] < 0
+    ev: dict[str, float] = {}
+    if "ev_charge_kwh" in hist:  # Layer B
+        ev = {"ev_charge_kwh": float(hist["ev_charge_kwh"].sum()),
+              "ev_shortfall_kwh": float(hist["ev_shortfall_kwh"].sum())}  # fmt: skip
     return {
+        **ev,
         "cost_eur": float(hist["cost_eur"].sum()),
         # Bill plus wear minus the value of the energy added to the battery (= -return).
         "adjusted_cost_eur": float(-hist["reward"].sum()),
