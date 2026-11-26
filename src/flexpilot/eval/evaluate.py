@@ -9,11 +9,13 @@ a policy with ``act_kwh(obs, env) -> float`` (the LP) is replayed with continuou
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from flexpilot import brain
 from flexpilot.agents.q_learning import QLearningAgent
 from flexpilot.app_support import SB3Policy
 from flexpilot.baselines.lp_optimum import LPOptimumPolicy
@@ -50,6 +52,12 @@ def fixed_val_days(env: FlexHomeEnv, n: int = N_VAL_DAYS) -> list[dt.date]:
     """n days spread evenly over the env's split (every k-th day), always the same list."""
     step = max(len(env.days) // n, 1)
     return env.days[::step][:n]
+
+
+def unseen_val_days(env: FlexHomeEnv, n: int = N_VAL_DAYS) -> list[dt.date]:
+    """Days of the split NOT used by the EvalCallback (val: 91 - 30 = 61 days, "val_unseen")."""
+    seen = set(fixed_val_days(env, n))
+    return [d for d in env.days if d not in seen]
 
 
 def as_policy(policy_or_lp: Any, cfg: HouseholdConfig) -> Any:
@@ -133,6 +141,7 @@ def evaluate(
     env: FlexHomeEnv | None = None,
     seed: int = 0,
     dates: list[dt.date] | None = None,
+    final: bool = False,
 ) -> pd.DataFrame:
     """One row per day of ``split`` (first ``n_days`` days, or exactly ``dates``, if given) with the COLUMNS metrics.
 
@@ -142,7 +151,9 @@ def evaluate(
     """
     cfg = config or (env.cfg if env is not None else load_config())
     if env is None:
+        brain.require_final(split, final)
         env = FlexHomeEnv(data=data if data is not None else load_hourly(), split=split, config=cfg)
+    brain.require_final(env.split, final)
     policy_or_lp = as_policy(policy_or_lp, cfg)
     days = list(dates) if dates is not None else (env.days if n_days is None else env.days[:n_days])
     rows = [
@@ -153,12 +164,18 @@ def evaluate(
 
 
 def evaluate_with_hours(
-    policy_or_lp: Any, env: FlexHomeEnv, start_soc: float = 0.5, seed: int = 0, dates: list[dt.date] | None = None
+    policy_or_lp: Any,
+    env: FlexHomeEnv,
+    start_soc: float = 0.5,
+    seed: int = 0,
+    dates: list[dt.date] | None = None,
+    final: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Like ``evaluate`` (same days, SoC, seed), but also returns every played hour.
 
     Returns (per-day COLUMNS metrics, hourly env history of all days stacked).
     """
+    brain.require_final(env.split, final)
     policy = as_policy(policy_or_lp, env.cfg)
     days = list(dates) if dates is not None else env.days
     hists = [run_episode(env, policy, d.isoformat(), start_soc, seed) for d in days]
@@ -216,3 +233,104 @@ def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_m
         "cycles_day": per_day["equivalent_full_cycles"].mean(),
         **grid_charge_stats(hourly, cfg),
     }
+
+
+# ---------------------------------------------------------------------------------------
+# Evaluation of a named strategy, recorded in the project brain (brain/runs.jsonl)
+# ---------------------------------------------------------------------------------------
+SC_NAME, LP_NAME = "SelfConsumption", "LP optimum"
+
+
+def _references(env: FlexHomeEnv, start_soc: float) -> dict[str, tuple[pd.DataFrame, pd.DataFrame]]:
+    """SelfConsumption and LP per-day / hourly results on all days of ``env`` (cached on the env)."""
+    from flexpilot.baselines.rules import SelfConsumptionPolicy  # local: rules imports the env package
+
+    cache: dict[Any, Any] = env.__dict__.setdefault("_brain_refs", {})
+    if start_soc not in cache:
+        cache[start_soc] = {
+            SC_NAME: evaluate_with_hours(SelfConsumptionPolicy(env.cfg), env, start_soc, final=True),
+            LP_NAME: evaluate_with_hours(LPOptimumPolicy(env.cfg), env, start_soc, final=True),
+        }
+    return cache[start_soc]
+
+
+def _subset_metrics(
+    per_day: pd.DataFrame, hourly: pd.DataFrame, dates: set[str] | None, refs: dict[str, tuple[pd.DataFrame, pd.DataFrame]],
+    cfg: HouseholdConfig,
+) -> dict[str, float]:  # fmt: skip
+    def sub(df: pd.DataFrame) -> pd.DataFrame:
+        return df if dates is None else df[df["date"].isin(dates)]
+
+    sc = sub(refs[SC_NAME][0]).set_index("date")["net_cost_eur"]
+    lp_mean = float(sub(refs[LP_NAME][0])["net_cost_eur"].mean())
+    return run_metrics(sub(per_day), sub(hourly), sc, lp_mean, cfg)
+
+
+def evaluate_strategy(
+    name: str,
+    policies: Sequence[Any],
+    env: FlexHomeEnv,
+    start_soc: float = 0.5,
+    *,
+    seeds: Sequence[int | None] | None = None,
+    script: str,
+    config_path: Path | None = None,
+    model_paths: list[str] | None = None,
+    mlflow_run_id: str | None = None,
+    note: str = "",
+    final: bool = False,
+    record: bool = True,
+    runs_path: Path = brain.RUNS_PATH,
+) -> dict[str, dict[str, Any]]:
+    """Evaluate one strategy (one policy, or one policy per training seed) and record it in the brain.
+
+    On the val split two results are produced from the SAME episodes: "val" (all days) and
+    "val_unseen" (the days the EvalCallback did not use). Other splits give one result under their own
+    name (the test split needs ``final=True``). Several seeds are aggregated as mean ± std (ddof=1) over
+    the seeds, with the per-seed values kept. Returns {split label: record}; with ``record=True``
+    each is appended to the registry and the leaderboard is refreshed.
+    """
+    brain.require_final(env.split, final)
+    seed_list = list(seeds) if seeds is not None else [None] * len(policies)
+    refs = _references(env, start_soc)
+    unseen = {d.isoformat() for d in unseen_val_days(env)} if env.split == "val" else None
+    views: dict[str, set[str] | None] = {env.split: None}
+    if unseen is not None:
+        views["val_unseen"] = unseen
+    per_seed: dict[str, list[dict[str, Any]]] = {label: [] for label in views}
+    for seed, policy in zip(seed_list, policies, strict=True):
+        if name in refs:
+            per_day, hourly = refs[name]
+        else:
+            per_day, hourly = evaluate_with_hours(policy, env, start_soc, final=final)
+        for label, dates in views.items():
+            m = _subset_metrics(per_day, hourly, dates, refs, env.cfg)
+            cost = per_day if dates is None else per_day[per_day["date"].isin(dates)]
+            per_seed[label].append({"seed": seed, "cost_eur_day": m["net_cost_eur_day"], "opt_gap": m["optimality_gap"],
+                                    "better": m["days_better"], "worse": m["days_worse"], "equal": m["days_equal"],
+                                    "grid_charge_kwh_day": m["grid_charge_kwh_day"],
+                                    "day_std": float(cost["net_cost_eur"].std())})  # fmt: skip
+    out: dict[str, dict[str, Any]] = {}
+    for label, rows in per_seed.items():
+        df = pd.DataFrame(rows)
+        multi = len(df) > 1
+        metrics = {"cost_eur_day_mean": float(df["cost_eur_day"].mean()),
+                   "cost_eur_day_std": float(df["cost_eur_day"].std(ddof=1)) if multi else float(df["day_std"].iloc[0]),
+                   "std_over": "seeds" if multi else "days",
+                   "opt_gap": float(df["opt_gap"].mean()), "better": float(df["better"].mean()),
+                   "worse": float(df["worse"].mean()), "equal": float(df["equal"].mean()),
+                   "grid_charge_kwh_day": float(df["grid_charge_kwh_day"].mean())}  # fmt: skip
+        if multi:
+            metrics["opt_gap_std"] = float(df["opt_gap"].std(ddof=1))
+            metrics["grid_charge_kwh_day_std"] = float(df["grid_charge_kwh_day"].std(ddof=1))
+        n_days = len(env.days) if views[label] is None else len(views[label] or ())
+        rec = {"strategy": name, "split": label, "n_days": n_days, "metrics": metrics, "per_seed": rows}
+        if record:
+            rec = brain.record_run(strategy=name, split=label, n_days=n_days, start_soc=start_soc, seeds=seed_list,
+                                   metrics=metrics, per_seed=rows, script=script, config_path=config_path,
+                                   model_path=model_paths, mlflow_run_id=mlflow_run_id, note=note, final=final,
+                                   path=runs_path)  # fmt: skip
+        out[label] = rec
+    if record and runs_path == brain.RUNS_PATH:
+        brain.render_leaderboard()
+    return out

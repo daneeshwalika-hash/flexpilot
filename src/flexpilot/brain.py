@@ -1,0 +1,178 @@
+"""Project brain: append-only run registry (brain/runs.jsonl), leaderboard and lessons log.
+
+``record_run`` appends one JSON line per evaluated agent / split; ``render_leaderboard`` rewrites
+ONLY the text between the LEADERBOARD markers of brain/BRAIN.md; ``add_lesson`` appends a dated
+entry to brain/lessons.md. Existing lines are never edited. Test-split results need ``final=True``.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import subprocess
+import uuid
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from flexpilot.config import DEFAULT_CONFIG_PATH
+from flexpilot.data.loaders import PROJECT_ROOT
+
+BRAIN_DIR = PROJECT_ROOT / "brain"
+RUNS_PATH = BRAIN_DIR / "runs.jsonl"
+BRAIN_MD = BRAIN_DIR / "BRAIN.md"
+LESSONS_MD = BRAIN_DIR / "lessons.md"
+MARK_START = "<!-- LEADERBOARD:START -->"
+MARK_END = "<!-- LEADERBOARD:END -->"
+SPLITS = ("train", "val", "val_unseen", "test")
+LEADERBOARD_SPLITS = (("val", "val (91 days)"), ("val_unseen", "val_unseen (61 days, not used by the EvalCallback)"),
+                      ("test", "test - FINAL"))  # fmt: skip
+TZ = ZoneInfo("Europe/Berlin")
+
+
+def require_final(split: str, final: bool) -> None:
+    """The test split may only be evaluated with an explicit final flag (``--final``)."""
+    if split == "test" and not final:
+        raise PermissionError("The test split may only be evaluated once, with an explicit --final flag.")
+
+
+def _git(*args: str) -> str:
+    try:
+        out = subprocess.run(["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True, check=True)
+        return out.stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def git_state() -> tuple[str, bool]:
+    """(HEAD commit, dirty?). Changes under brain/ do not count as dirty (they change on every run)."""
+    return _git("rev-parse", "--short", "HEAD") or "unknown", bool(_git("status", "--porcelain", "--", ".", ":!brain"))
+
+
+def config_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def record_run(
+    *,
+    strategy: str,
+    split: str,
+    n_days: int,
+    start_soc: float,
+    seeds: list[int | None],
+    metrics: dict[str, float],
+    per_seed: list[dict[str, Any]] | None = None,
+    script: str,
+    config_path: Path | None = None,
+    model_path: str | list[str] | None = None,
+    mlflow_run_id: str | None = None,
+    note: str = "",
+    final: bool = False,
+    path: Path = RUNS_PATH,
+) -> dict[str, Any]:
+    """Append one run to the registry and return the record. Never rewrites earlier lines."""
+    if split not in SPLITS:
+        raise ValueError(f"unknown split {split!r}")
+    require_final(split, final)
+    commit, dirty = git_state()
+    cfg_path = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
+    record: dict[str, Any] = {
+        "run_id": uuid.uuid4().hex[:10],
+        "timestamp": dt.datetime.now(TZ).isoformat(timespec="seconds"),
+        "git_commit": commit,
+        "git_dirty": dirty,
+        "script": script,
+        "config_path": str(cfg_path.relative_to(PROJECT_ROOT)) if cfg_path.is_relative_to(PROJECT_ROOT) else str(cfg_path),
+        "config_sha256": config_sha256(cfg_path) if cfg_path.exists() else "",
+        "strategy": strategy,
+        "split": split,
+        "final": bool(final and split == "test"),
+        "n_days": n_days,
+        "start_soc": start_soc,
+        "seeds": seeds,
+        "metrics": metrics,
+        "per_seed": per_seed or [],
+        "model_path": model_path,
+        "mlflow_run_id": mlflow_run_id,
+        "note": note,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record
+
+
+def load_runs(path: Path = RUNS_PATH) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def best_runs(split: str, path: Path = RUNS_PATH) -> list[dict[str, Any]]:
+    """Per strategy the run with the lowest mean cost on ``split``, cheapest first."""
+    best: dict[str, dict[str, Any]] = {}
+    for r in load_runs(path):
+        if r["split"] != split or (split == "test" and not r.get("final")):
+            continue
+        cur = best.get(r["strategy"])
+        if cur is None or r["metrics"]["cost_eur_day_mean"] < cur["metrics"]["cost_eur_day_mean"]:
+            best[r["strategy"]] = r
+    return sorted(best.values(), key=lambda r: r["metrics"]["cost_eur_day_mean"])
+
+
+def _row(r: dict[str, Any]) -> str:
+    m = r["metrics"]
+    seeds = len([s for s in r["seeds"] if s is not None]) or 1
+    kind = "seeds" if seeds > 1 else "days"
+    cost = f"{m['cost_eur_day_mean']:.3f} ± {m['cost_eur_day_std']:.3f} ({kind})"
+    gap = f"{m['opt_gap']:.2f}" + (f" ± {m['opt_gap_std']:.2f}" if seeds > 1 and "opt_gap_std" in m else "")
+    grid = f"{m['grid_charge_kwh_day']:.2f}" + (
+        f" ± {m['grid_charge_kwh_day_std']:.2f}" if seeds > 1 and "grid_charge_kwh_day_std" in m else ""
+    )
+    bwe = f"{m['better']:.1f}/{m['worse']:.1f}/{m['equal']:.1f}" if seeds > 1 else f"{m['better']:.0f}/{m['worse']:.0f}/{m['equal']:.0f}"
+    dirty = "+dirty" if r["git_dirty"] else ""
+    return f"| {r['strategy']} | {cost} | {seeds} | {gap} | {bwe} | {grid} | {r['timestamp'][:10]} | {r['git_commit']}{dirty} |"
+
+
+def leaderboard_text(path: Path = RUNS_PATH) -> str:
+    parts: list[str] = []
+    for split, title in LEADERBOARD_SPLITS:
+        runs = best_runs(split, path)
+        if not runs:
+            continue
+        parts += [f"**{title}** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)", "",
+                  "| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |",
+                  "|---|---:|---:|---:|---:|---:|---|---|", *[_row(r) for r in runs], ""]  # fmt: skip
+    return "\n".join(parts).rstrip() + "\n" if parts else "_no runs yet_\n"
+
+
+def render_leaderboard(runs_path: Path = RUNS_PATH, md_path: Path = BRAIN_MD) -> None:
+    """Rewrite only the text between the LEADERBOARD markers of ``md_path``."""
+    text = md_path.read_text(encoding="utf-8")
+    if MARK_START not in text or MARK_END not in text:
+        raise ValueError(f"{md_path} has no {MARK_START} / {MARK_END} markers")
+    head, rest = text.split(MARK_START, 1)
+    _, tail = rest.split(MARK_END, 1)
+    md_path.write_text(f"{head}{MARK_START}\n{leaderboard_text(runs_path)}{MARK_END}{tail}", encoding="utf-8")
+
+
+def add_lesson(
+    hypothesis: str,
+    experiment: str,
+    result: str,
+    conclusion: str,
+    next_action: str,
+    *,
+    date: str | None = None,
+    path: Path = LESSONS_MD,
+) -> None:
+    """Append a dated entry to lessons.md (append-only)."""
+    date = date or dt.datetime.now(TZ).date().isoformat()
+    block = (f"\n## {date} · {hypothesis}\n- **Hypothesis:** {hypothesis}\n- **Experiment:** {experiment}\n"
+             f"- **Result:** {result}\n- **Conclusion:** {conclusion}\n- **Next action:** {next_action}\n")  # fmt: skip
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("# Lessons (append-only)\n", encoding="utf-8")
+    with path.open("a", encoding="utf-8") as f:
+        f.write(block)

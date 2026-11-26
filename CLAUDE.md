@@ -51,3 +51,15 @@ RULES for Claude Code:
 - c) Always run inside the Ubuntu terminal in WSL, never via `wsl.exe` from Windows; scratch files go to `/tmp`,
   not to Windows paths.
 - d) Never edit Claude Docs / project documents outside the repo without asking the user first.
+
+## Project brain
+Persistent memory in `brain/` (committed): `runs.jsonl` (every evaluated run), `BRAIN.md` (leaderboard,
+current best, open/rejected hypotheses, working rules), `lessons.md` (dated lessons). CLI: `scripts/brain.py`.
+- At the start of every task read `brain/BRAIN.md` and the last 10 entries of `brain/lessons.md`.
+- Never repeat a rejected experiment without saying so.
+- After every experiment add one `lessons.md` entry with real numbers (`uv run python scripts/brain.py add-lesson ...`).
+- Never edit or delete existing lines in `runs.jsonl` (append-only). Evaluations go through
+  `flexpilot.eval.evaluate.evaluate_strategy`, which records them and refreshes the leaderboard.
+- New trainings warm-start from the best config/model in the brain when that makes sense.
+- Choose models by `val_unseen` (61 days not used by the EvalCallback), not by val91.
+- The test split needs an explicit `--final` flag and is evaluated once, at the very end.

@@ -121,7 +121,7 @@ def evaluate_q_learning(
     if not used:
         return None
     frames = [
-        evaluate(QLearningAgent().load(MODEL_DIR / f"q_table_seed{s}.npy"), split, n_days, start_soc, env=env)
+        evaluate(QLearningAgent().load(MODEL_DIR / f"q_table_seed{s}.npy"), split, n_days, start_soc, env=env, final=True)
         for s in used
     ]
     name = (
@@ -164,6 +164,7 @@ def print_sanity_checks(per_day: pd.DataFrame, env: FlexHomeEnv, roundtrip: floa
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--split", default="val", choices=["train", "val", "test"])
+    parser.add_argument("--final", action="store_true", help="required for --split test (one-time final evaluation)")
     parser.add_argument("--n-days", type=int, default=None, help="only the first N days (default: all)")
     parser.add_argument("--start-soc", type=float, default=0.5)
     parser.add_argument("--q-seeds", type=int, nargs="+", default=[42], help="Q-table seeds (averaged per day)")
@@ -194,9 +195,9 @@ def main() -> None:
                 print(f"WARNING: {policy} missing (run scripts/train_ppo.py)")
                 continue
             name = ppo_label(policy)
-            res = evaluate(policy, args.split, args.n_days, args.start_soc, env=env)
+            res = evaluate(policy, args.split, args.n_days, args.start_soc, env=env, final=args.final)
         else:
-            res = evaluate(policy, args.split, args.n_days, args.start_soc, env=env)
+            res = evaluate(policy, args.split, args.n_days, args.start_soc, env=env, final=args.final)
         frames.append(res.assign(strategy=name))
         print(f"{name:<34} {len(res)} days in {time.perf_counter() - t0:.1f} s")
     per_day = pd.concat(frames, ignore_index=True)

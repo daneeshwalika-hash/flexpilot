@@ -1,0 +1,65 @@
+# FlexPilot brain
+
+Persistent memory of all results and lessons. Read this file and the last 10 entries of
+[lessons.md](lessons.md) at the start of every task. Runs live in [runs.jsonl](runs.jsonl)
+(append-only, never edit existing lines). CLI: `uv run python scripts/brain.py show|rebuild|add-lesson`.
+
+## Leaderboard (auto)
+
+<!-- LEADERBOARD:START -->
+**val (91 days)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
+
+| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
+|---|---:|---:|---:|---:|---:|---|---|
+| LP optimum | 0.277 ± 1.352 (days) | 1 | 0.00 | 75/0/16 | 0.95 | 2026-11-26 | 40f10b8+dirty |
+| Mode expert (LP -> modes) | 0.320 ± 1.357 (days) | 1 | 0.24 | 65/12/14 | 1.07 | 2026-11-26 | 40f10b8+dirty |
+| BC+PPO (30 ep) | 0.377 ± 0.012 (seeds) | 3 | 0.57 ± 0.07 | 67.0/4.3/19.7 | 0.31 ± 0.16 | 2026-11-26 | 40f10b8+dirty |
+| BC-only (30 ep) | 0.405 ± 1.457 (days) | 1 | 0.72 | 67/8/16 | 0.44 | 2026-11-26 | 40f10b8+dirty |
+| PPO 500k ent_coef=0.01 | 0.449 ± 0.011 (seeds) | 3 | 0.97 ± 0.06 | 18.3/28.0/44.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
+| PPO 500k ent_coef=0 | 0.450 ± 0.009 (seeds) | 3 | 0.98 ± 0.05 | 16.0/28.3/46.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
+| SelfConsumption | 0.454 ± 1.546 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 2026-11-26 | 40f10b8+dirty |
+| Q-learning (tabular) | 0.704 ± 0.126 (seeds) | 3 | 2.41 ± 0.71 | 18.7/71.3/1.0 | 0.69 ± 0.28 | 2026-11-26 | 40f10b8+dirty |
+| PriceThreshold | 1.188 ± 1.172 (days) | 1 | 5.15 | 15/76/0 | 5.60 | 2026-11-26 | 40f10b8+dirty |
+| Idle (no battery) | 1.567 ± 1.147 (days) | 1 | 7.28 | 8/83/0 | 0.00 | 2026-11-26 | 40f10b8+dirty |
+
+**val_unseen (61 days, not used by the EvalCallback)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
+
+| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
+|---|---:|---:|---:|---:|---:|---|---|
+| LP optimum | 0.299 ± 1.471 (days) | 1 | 0.00 | 50/0/11 | 1.07 | 2026-11-26 | 40f10b8+dirty |
+| Mode expert (LP -> modes) | 0.342 ± 1.473 (days) | 1 | 0.22 | 45/8/8 | 1.17 | 2026-11-26 | 40f10b8+dirty |
+| BC+PPO (30 ep) | 0.410 ± 0.013 (seeds) | 3 | 0.57 ± 0.07 | 46.0/3.3/11.7 | 0.36 ± 0.19 | 2026-11-26 | 40f10b8+dirty |
+| BC-only (30 ep) | 0.438 ± 1.580 (days) | 1 | 0.72 | 47/5/9 | 0.49 | 2026-11-26 | 40f10b8+dirty |
+| PPO 500k ent_coef=0.01 | 0.487 ± 0.011 (seeds) | 3 | 0.98 ± 0.06 | 12.3/19.0/29.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
+| PPO 500k ent_coef=0 | 0.489 ± 0.008 (seeds) | 3 | 0.99 ± 0.04 | 10.7/19.3/31.0 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
+| SelfConsumption | 0.492 ± 1.669 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 2026-11-26 | 40f10b8+dirty |
+| Q-learning (tabular) | 0.736 ± 0.138 (seeds) | 3 | 2.27 ± 0.72 | 12.3/47.7/1.0 | 0.80 ± 0.41 | 2026-11-26 | 40f10b8+dirty |
+| PriceThreshold | 1.220 ± 1.260 (days) | 1 | 4.79 | 12/49/0 | 5.64 | 2026-11-26 | 40f10b8+dirty |
+| Idle (no battery) | 1.565 ± 1.205 (days) | 1 | 6.59 | 8/53/0 | 0.00 | 2026-11-26 | 40f10b8+dirty |
+<!-- LEADERBOARD:END -->
+
+## Current best per layer
+
+- **Layer A (battery):** not yet decided (see leaderboard; choose by val_unseen, not val91).
+- Layer B (+ EV): not started.
+- Layer C (+ heat pump): not started.
+
+## Open hypotheses
+
+- Fine-tuning drifts away from rare grid-charging because of noisy advantages (long-horizon credit assignment); a BC/KL regulariser (penalty for leaving the BC policy) could keep it.
+
+## Rejected hypotheses
+
+- Q-learning fails because of unvisited actions (only 1 of 2184 decisions affected; real cause was the non-Markov reward, fixed with delta_soc in the observation).
+- PPO grid-charges if it sees full-day prices (obs47: no change, PPO ties SelfConsumption).
+- ent_coef 0.01 fixes PPO exploration (0.449 ± 0.011 vs 0.450 ± 0.009, no difference).
+- Q-learning (480 states) can beat SelfConsumption (closed).
+
+## Working rules
+
+- Run trainings sequentially, never two in parallel (parallel was slower).
+- At least 3 seeds for every claim; report mean ± std over seeds.
+- Select models by val_unseen (61 days), not val91: the EvalCallback checkpoint was picked on 30 of the 91 val days.
+- The test split is touched once, at the very end, with `--final`.
+- Run `fprestart` after changes to env/, configs/, prices or app/ (Streamlit keeps old code).
+- Never repeat a rejected experiment without saying so.
