@@ -71,6 +71,7 @@ def solve_day(
     ev_cfg: EVConfig | None = None,
     ev_day: EVDay | None = None,
     ev_start_soc: float = 0.5,
+    battery_grid_charge: bool = True,
 ) -> LPResult:
     """Solve one day with perfect foresight.
 
@@ -80,6 +81,8 @@ def solve_day(
         cfg: household config (battery limits, wear cost).
         start_soc: SoC at 00:00.
         ev_cfg, ev_day, ev_start_soc: Layer B only (EV config, the day's trip and the EV SoC at 00:00).
+        battery_grid_charge: False = the battery may only charge from PV surplus (variant "LP_no_batt_grid" used to
+            split the headroom into a battery-arbitrage part and an EV/coordination part).
     """
     b = cfg.battery
     n = len(day)
@@ -95,7 +98,10 @@ def solve_day(
 
     prob = pulp.LpProblem("flexpilot_day", pulp.LpMinimize)
     T = range(n)
-    ch = [prob.add_variable(f"charge_{t}", lowBound=0, upBound=p_max) for t in T]
+    ch = [
+        prob.add_variable(f"charge_{t}", lowBound=0, upBound=p_max if battery_grid_charge else min(p_max, max(pv[t] - load[t], 0.0)))
+        for t in T
+    ]  # without grid charging the battery charge is capped by the PV surplus of the hour
     # No battery energy into the grid: discharge at most the house deficit.
     dis = [prob.add_variable(f"discharge_{t}", lowBound=0, upBound=min(p_max, max(load[t] - pv[t], 0.0))) for t in T]
     imp = [prob.add_variable(f"import_{t}", lowBound=0) for t in T]
@@ -254,13 +260,13 @@ def _schedule(
     return out
 
 
-def solve_env_day(env: FlexHomeEnv, start_soc: float | None = None) -> LPResult:
+def solve_env_day(env: FlexHomeEnv, start_soc: float | None = None, battery_grid_charge: bool = True) -> LPResult:
     """Solve the env's current episode day (call right after ``env.reset``)."""
     soc = env.battery.soc if start_soc is None else start_soc
     if env.ev_enabled:
         return solve_day(env.day_inputs(), env.cfg, soc, env.date, ev_cfg=env.cfg.ev, ev_day=env.ev_schedule,
-                         ev_start_soc=env.ev_soc)  # fmt: skip
-    return solve_day(env.day_inputs(), env.cfg, soc, env.date)
+                         ev_start_soc=env.ev_soc, battery_grid_charge=battery_grid_charge)  # fmt: skip
+    return solve_day(env.day_inputs(), env.cfg, soc, env.date, battery_grid_charge=battery_grid_charge)
 
 
 class LPOptimumPolicy:
@@ -270,12 +276,13 @@ class LPOptimumPolicy:
     ``act`` maps the planned energy to the closest mode for consumers that only support ``env.step``.
     """
 
-    def __init__(self, cfg: HouseholdConfig) -> None:
+    def __init__(self, cfg: HouseholdConfig, battery_grid_charge: bool = True) -> None:
         self.cfg = cfg
+        self.battery_grid_charge = battery_grid_charge
         self.result: LPResult | None = None
 
     def reset(self, env: FlexHomeEnv, seed: int) -> None:
-        self.result = solve_env_day(env)
+        self.result = solve_env_day(env, battery_grid_charge=self.battery_grid_charge)
 
     def _planned(self, env: FlexHomeEnv) -> float:
         if self.result is None or self.result.schedule["date"].iloc[0] != env.date.isoformat():

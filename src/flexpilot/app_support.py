@@ -303,7 +303,7 @@ class LiveEpisode:
         self.policy = policy
         options: dict[str, Any] = {"date": date.isoformat(), "soc": soc}
         if env.ev_enabled:
-            options["ev_soc"] = env.cfg.ev.start_soc_eval
+            options["ev_soc"] = env.nominal_ev_soc(date)
         self.obs, _ = env.reset(seed=seed, options=options)
         policy.reset(env, seed)
         self.date = date

@@ -66,7 +66,7 @@ from gymnasium import spaces
 from flexpilot.config import DEFAULT_CONFIG_PATH, HouseholdConfig, load_config
 from flexpilot.data.splits import Split, load_hourly, split_days
 from flexpilot.env.devices import Battery
-from flexpilot.env.ev_schedule import EVDay, ev_day
+from flexpilot.env.ev_schedule import EVDay, ev_day, nominal_ev_start_soc
 from flexpilot.env.prices import WINDOWS, buy_price, feed_in_price, window_index
 from flexpilot.env.safety import clip_battery_energy
 
@@ -231,9 +231,11 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
 
         if self.ev_enabled:  # drawn after the battery SoC, so the random stream of Layer A is not touched
             ev = self.cfg.ev
-            ev_soc = float(options["ev_soc"]) if "ev_soc" in options else float(
-                self.np_random.uniform(*ev.start_soc_train_range)
-            )
+            if "ev_soc" in options:
+                ev_soc = float(options["ev_soc"])
+            else:  # nominal start of this date + uniform noise (off-nominal mornings in training)
+                noise = float(self.np_random.uniform(-ev.start_soc_noise, ev.start_soc_noise))
+                ev_soc = float(np.clip(nominal_ev_start_soc(date, ev) + noise, *ev.start_soc_clip))
             if not ev.soc_min <= ev_soc <= ev.soc_max:
                 raise ValueError(f"start ev soc {ev_soc} outside [{ev.soc_min}, {ev.soc_max}]")
             self._ev_soc = self._ev_start_soc = ev_soc
@@ -481,6 +483,10 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
     def delta_soc(self) -> float:
         """SoC now minus SoC at the episode start (-1..1); the terminal value depends on it."""
         return self.battery.soc - self.start_soc
+
+    def nominal_ev_soc(self, date: dt.date) -> float:
+        """Evaluation EV start SoC of ``date`` (Layer B), see ``nominal_ev_start_soc``."""
+        return nominal_ev_start_soc(date, self.cfg.ev)
 
     @property
     def ev_schedule(self) -> EVDay:

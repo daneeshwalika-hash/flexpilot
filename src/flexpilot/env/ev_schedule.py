@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from flexpilot.config import EVSchedule
+from flexpilot.config import EVConfig, EVSchedule
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,17 @@ class EVDay:
     def at_home(self, hour: int) -> bool:
         """Is the EV home (and plugged in) during the hourly step starting at ``hour``?"""
         return not (self.has_trip and self.departure_hour <= hour < self.arrival_hour)  # type: ignore[operator]
+
+
+def nominal_ev_start_soc(date: dt.date, ev: EVConfig) -> float:
+    """EV SoC at 00:00 of ``date``: the target SoC minus what yesterday's trip used (target if it had no trip).
+
+    Consistent with the rules: a car that left at the target SoC and drove yesterday's trip is back with that energy
+    missing, so the day's charging only has to replace the trip energy (no artificial surplus or deficit).
+    """
+    prev = ev_day(date - dt.timedelta(days=1), ev.schedule)
+    soc = ev.target_soc - prev.trip_kwh / ev.capacity_kwh if prev.has_trip else ev.target_soc
+    return float(np.clip(soc, *ev.start_soc_clip))
 
 
 def ev_day(date: dt.date, schedule: EVSchedule) -> EVDay:

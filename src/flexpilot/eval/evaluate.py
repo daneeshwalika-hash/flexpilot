@@ -94,7 +94,7 @@ def run_episode(env: FlexHomeEnv, policy: Any, date: str, start_soc: float, seed
     """Play one day with ``policy`` and return the env's episode history."""
     options: dict[str, Any] = {"date": date, "soc": start_soc}
     if env.ev_enabled:
-        options["ev_soc"] = env.cfg.ev.start_soc_eval  # Layer B: EV starts every evaluation day at the same SoC
+        options["ev_soc"] = env.nominal_ev_soc(dt.date.fromisoformat(date))  # Layer B: consistent EV start state
     obs, _ = env.reset(seed=seed, options=options)
     if hasattr(policy, "reset"):
         policy.reset(env, seed)
@@ -256,6 +256,7 @@ def ev_metrics(per_day: pd.DataFrame) -> dict[str, float]:
     deps = float(per_day["ev_departures"].sum())
     return {
         "ev_charge_kwh_day": float(per_day["ev_charge_kwh"].mean()),
+        "ev_trip_kwh_day": float(per_day["ev_trip_kwh"].mean()),
         "ev_grid_kwh_day": float(per_day["ev_grid_kwh"].mean()),
         "ev_pv_kwh_day": float(per_day["ev_pv_kwh"].mean()),
         "ev_pv_share": float(per_day["ev_pv_kwh"].sum()) / charge if charge > 0 else 0.0,
@@ -393,7 +394,8 @@ def evaluate_strategy(
             rec = brain.record_run(strategy=name, split=label, n_days=n_days, start_soc=start_soc, seeds=seed_list,
                                    metrics=metrics, per_seed=rows, script=script, config_path=config_path,
                                    model_path=model_paths, mlflow_run_id=mlflow_run_id, note=note, final=final,
-                                   path=runs_path, layer="B" if env.ev_enabled else "A")  # fmt: skip
+                                   path=runs_path, layer="B" if env.ev_enabled else "A",
+                                   design=brain.LAYER_DESIGN["B" if env.ev_enabled else "A"])  # fmt: skip
         out[label] = rec
     if record and runs_path == brain.RUNS_PATH:
         brain.render_leaderboard()

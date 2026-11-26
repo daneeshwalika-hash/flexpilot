@@ -105,8 +105,10 @@ class EVConfig:
     soc_max: float = 1.0
     target_soc: float = 0.80  # required at every departure
     shortfall_price_eur_per_kwh: float = 0.79  # public fast-charging replacement cost
-    start_soc_train_range: tuple[float, float] = (0.3, 0.7)  # uniform at reset in training
-    start_soc_eval: float = 0.5
+    # EV SoC at 00:00 = clip(target_soc - previous day's trip energy / capacity, clip) (target if no trip yesterday);
+    # in training uniform noise of +-start_soc_noise is added before clipping.
+    start_soc_noise: float = 0.10
+    start_soc_clip: tuple[float, float] = (0.1, 1.0)
     schedule: EVSchedule = EVSchedule()
 
 
@@ -181,7 +183,8 @@ def _validate(cfg: HouseholdConfig) -> None:
     _require(0.0 <= ev.soc_min < ev.soc_max <= 1.0, "ev: need 0 <= soc_min < soc_max <= 1")
     _require(ev.soc_min <= ev.target_soc <= ev.soc_max, "ev: target_soc must lie within the SoC limits")
     _require(ev.shortfall_price_eur_per_kwh >= 0, "ev: shortfall price must be >= 0")
-    _require(ev.start_soc_train_range[0] <= ev.start_soc_train_range[1], "ev: invalid start_soc_train_range")
+    _require(ev.start_soc_noise >= 0, "ev: start_soc_noise must be >= 0")
+    _require(0.0 <= ev.start_soc_clip[0] <= ev.start_soc_clip[1] <= 1.0, "ev: invalid start_soc_clip")
     for lo, hi in (ev.schedule.weekday_departure_hours, ev.schedule.weekday_arrival_hours,
                    ev.schedule.weekend_departure_hours, ev.schedule.weekend_arrival_hours):  # fmt: skip
         _require(0 <= lo <= hi <= 23, "ev.schedule: hour ranges must be within 0..23")

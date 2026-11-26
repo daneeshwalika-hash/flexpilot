@@ -67,8 +67,10 @@ ev:
   soc_max: 1.0
   target_soc: 0.80  # required at every departure
   shortfall_price_eur_per_kwh: 0.79  # public fast-charging replacement cost per kWh missing at departure
-  start_soc_train_range: [0.3, 0.7]  # uniform at reset in training
-  start_soc_eval: 0.5
+  # EV SoC at 00:00 = clip(target_soc - previous day's trip energy / capacity); the target if the previous day had no trip.
+  # Training adds uniform noise +-start_soc_noise before clipping; evaluation uses the nominal value.
+  start_soc_noise: 0.10
+  start_soc_clip: [0.1, 1.0]
   schedule:  # random trips, deterministic per date: seed = (base_seed, date)
     base_seed: 2026
     weekday_departure_hours: [6, 8]  # uniform integer, inclusive

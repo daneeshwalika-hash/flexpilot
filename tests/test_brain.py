@@ -73,3 +73,13 @@ def test_val_unseen_has_61_days() -> None:
     env = FlexHomeEnv(split="val", config=load_config())
     unseen = unseen_val_days(env)
     assert len(env.days) == 91 and len(unseen) == 61 and not set(fixed_val_days(env)) & set(unseen)
+
+
+def test_superseded_layer_b_design_is_hidden(tmp_path: Path) -> None:
+    runs = tmp_path / "runs.jsonl"
+    kw = {"n_days": 91, "start_soc": 0.5, "seeds": [None], "script": "test", "path": runs, "layer": "B"}
+    brain.record_run(strategy="old", split="val", metrics=_metrics(0.1), design=None, **kw)  # type: ignore[arg-type]
+    brain.record_run(strategy="new", split="val", metrics=_metrics(0.2), design=brain.LAYER_DESIGN["B"], **kw)  # type: ignore[arg-type]
+    assert [r["strategy"] for r in brain.best_runs("val", runs, "B")] == ["new"]
+    assert len(brain.load_runs(runs)) == 2  # nothing deleted
+    assert "Superseded" in brain.leaderboard_text(runs)

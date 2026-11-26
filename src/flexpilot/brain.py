@@ -29,6 +29,9 @@ SPLITS = ("train", "val", "val_unseen", "test")
 LEADERBOARD_SPLITS = (("val", "val (91 days)"), ("val_unseen", "val_unseen (61 days, not used by the EvalCallback)"),
                       ("test", "test - FINAL"))  # fmt: skip
 TZ = ZoneInfo("Europe/Berlin")
+# Current evaluation design per layer. Records of a layer with another design (or none) are SUPERSEDED: they stay in
+# runs.jsonl (append-only) but are hidden from the leaderboard. Layer B v2 = consistent EV start state.
+LAYER_DESIGN: dict[str, str | None] = {"A": None, "B": "ev_start_v2"}
 
 
 def require_final(split: str, final: bool) -> None:
@@ -71,6 +74,7 @@ def record_run(
     final: bool = False,
     path: Path = RUNS_PATH,
     layer: str = "A",
+    design: str | None = None,
 ) -> dict[str, Any]:
     """Append one run to the registry and return the record. Never rewrites earlier lines."""
     if split not in SPLITS:
@@ -87,6 +91,7 @@ def record_run(
         "config_path": str(cfg_path.relative_to(PROJECT_ROOT)) if cfg_path.is_relative_to(PROJECT_ROOT) else str(cfg_path),
         "config_sha256": config_sha256(cfg_path) if cfg_path.exists() else "",
         "layer": layer,
+        "design": design,
         "strategy": strategy,
         "split": split,
         "final": bool(final and split == "test"),
@@ -119,6 +124,8 @@ def best_runs(split: str, path: Path = RUNS_PATH, layer: str = "A") -> list[dict
     best: dict[str, dict[str, Any]] = {}
     for r in load_runs(path):
         if r["split"] != split or r.get("layer", "A") != layer or (split == "test" and not r.get("final")):
+            continue
+        if r.get("design") != LAYER_DESIGN.get(layer):  # superseded design (e.g. Layer B with the fixed EV start 0.5)
             continue
         cur = best.get(r["strategy"])
         if cur is None or r["metrics"]["cost_eur_day_mean"] < cur["metrics"]["cost_eur_day_mean"]:
@@ -161,6 +168,11 @@ def leaderboard_text(path: Path = RUNS_PATH) -> str:
             rows = [(_row_b if layer == "B" else _row)(r) for r in runs]
             parts += [f"**{layer_title} - {title}** - best run per strategy (€/day net cost; ± over seeds if several "
                       "seeds, else over days)", "", head, "|" + "---|" * (head.count("|") - 1), *rows, ""]  # fmt: skip
+    old = {(r["layer"], r["strategy"], r["split"]) for r in load_runs(path)
+           if r.get("layer", "A") != "A" and r.get("design") != LAYER_DESIGN.get(r.get("layer", "A"))}  # fmt: skip
+    if old:
+        parts += [f"_Superseded and hidden: {len(old)} Layer B strategy/split results of the old design (fixed EV start "
+                  "SoC 0.5, before 'consistent EV start v2'); they remain in runs.jsonl._", ""]
     return "\n".join(parts).rstrip() + "\n" if parts else "_no runs yet_\n"
 
 

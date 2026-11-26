@@ -201,7 +201,7 @@ def test_flatten_wrapper_round_trips_all_15_actions(sample: pd.DataFrame, cfg_b:
 def test_lp_has_no_shortfall_and_matches_env_replay(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
     env = env_b(sample, cfg_b)
     for date in env.days[:3]:
-        env.reset(seed=0, options={"date": date.isoformat(), "soc": 0.5, "ev_soc": 0.5})
+        env.reset(seed=0, options={"date": date.isoformat(), "soc": 0.5, "ev_soc": env.nominal_ev_soc(date)})
         lp = solve_env_day(env)
         hist = run_episode(env, LPOptimumPolicy(cfg_b), date.isoformat(), 0.5)
         row = day_metrics(hist, cfg_b.battery.capacity_kwh)
@@ -236,3 +236,58 @@ def test_viewer_layer_b_policies_and_ev_card(sample: pd.DataFrame, cfg_b: Househ
         assert ep.hours_played == 24 and "ev_charge_kwh" in ep.rows[-1], label
     html = ev_card_html(ep.rows[10], ep.rows[10]["ev_soc"], cfg_b.ev, env.ev_schedule)
     assert "EV" in html and "kW" in html
+
+
+# ---------------------------------------------------------------------------------------
+# Consistent EV start state and the LP without battery grid charging
+# ---------------------------------------------------------------------------------------
+def test_ev_start_soc_follows_the_formula(monkeypatch: pytest.MonkeyPatch, sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    import flexpilot.env.ev_schedule as sched
+
+    day = dt.date(2025, 3, 4)
+    for trip, expected in ((12.0, 0.8 - 12.0 / 60.0), (45.0, 0.1), (None, 0.8)):  # clipped at 0.1 / no trip -> target
+        fake = EVDay(day, 7, 17, trip) if trip is not None else EVDay(day, None, None, 0.0)
+        monkeypatch.setattr(sched, "ev_day", lambda d, s, fake=fake: fake)
+        assert sched.nominal_ev_start_soc(day, cfg_b.ev) == pytest.approx(expected)
+    monkeypatch.undo()
+    # real schedule: yesterday's trip decides
+    prev = ev_day(day - dt.timedelta(days=1), cfg_b.ev.schedule)
+    want = np.clip(0.8 - prev.trip_kwh / 60.0, 0.1, 1.0) if prev.has_trip else 0.8
+    assert sched.nominal_ev_start_soc(day, cfg_b.ev) == pytest.approx(want)
+
+
+def test_eval_uses_nominal_start_and_training_adds_bounded_noise(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    env = env_b(sample, cfg_b)
+    date = env.days[3]
+    nominal = env.nominal_ev_soc(date)
+    hist = run_episode(env, EVImmediatePolicy(cfg_b), date.isoformat(), 0.5)
+    first = hist.iloc[0]
+    assert first["ev_soc"] - 0.9 * first["ev_charge_kwh"] / 60.0 == pytest.approx(nominal)  # started at the nominal SoC
+    starts = []
+    for seed in range(20):
+        env.reset(seed=seed, options={"date": date.isoformat()})
+        starts.append(env.ev_start_soc)
+    assert all(abs(x - nominal) <= cfg_b.ev.start_soc_noise + 1e-12 for x in starts) and np.std(starts) > 0.01
+    assert all(0.1 <= x <= 1.0 for x in starts)
+
+
+def test_ev_charges_about_the_trip_energy_on_the_sample(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    from flexpilot.baselines.ev_rules import EVSmartCheapestPolicy
+
+    env = env_b(sample, cfg_b)
+    days = evaluate(EVSmartCheapestPolicy(cfg_b), env=env)
+    stored, trip = 0.9 * days["ev_charge_kwh"].mean(), days["ev_trip_kwh"].mean()
+    # Loose: the 3 charging modes always charge whole hours (up to ~10 kWh), so some overshoot is unavoidable, but it
+    # must not be the old inconsistency (fixed 0.5 start: charge ~ 2.5x the trips).
+    assert 0.8 * trip <= stored <= 1.8 * trip
+
+
+def test_lp_without_battery_grid_charge_never_grid_charges(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    from flexpilot.eval.evaluate import evaluate_with_hours, grid_charge_stats
+
+    env = env_b(sample, cfg_b)
+    dates = env.days[:5]
+    days, hours = evaluate_with_hours(LPOptimumPolicy(cfg_b, battery_grid_charge=False), env, dates=dates)
+    assert grid_charge_stats(hours, cfg_b)["grid_charge_kwh_day"] == pytest.approx(0.0, abs=1e-6)
+    free, _ = evaluate_with_hours(LPOptimumPolicy(cfg_b), env, dates=dates)
+    assert free["net_cost_eur"].mean() <= days["net_cost_eur"].mean() + 1e-6  # the constraint can only cost money
