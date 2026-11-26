@@ -1,0 +1,16 @@
+# Layer B (battery + EV): LP behaviour cloning + PPO fine-tuning. Same numbers as the 150-epoch Layer A run
+# (configs/bc_ppo_e150.yaml, via base:); only the household, label, dataset and output folders differ.
+base: bc_ppo_e150.yaml
+label: "Layer B"
+household_config: configs/household_layer_b.yaml
+dataset:
+  path: data/processed/bc_dataset_layer_b.npz   # git-ignored
+bc:
+  model_dir: results/models/bc_ppo_layer_b/bc_only
+finetune:
+  out_root: results/models/bc_ppo_layer_b
+plain_ppo:                      # reference: PPO without behaviour cloning, SB3 defaults, 500k steps, sequential
+  seeds: [0, 1, 2]
+  total_timesteps: 500000
+  n_envs: 8
+  out_root: results/models/layerb_ppo    # one folder layerb_ppo_seed<seed>/ per seed (not ppo_*: the Layer A viewer globs that)

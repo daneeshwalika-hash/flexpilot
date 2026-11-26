@@ -102,7 +102,11 @@ class FixedDaysEnv(gym.Wrapper[npt.NDArray[np.float32], np.int64, npt.NDArray[np
     ) -> tuple[npt.NDArray[np.float32], dict[str, Any]]:
         date = self.dates[self._next % len(self.dates)]
         self._next += 1
-        return self.env.reset(seed=self.reset_seed, options={"date": date.isoformat(), "soc": self.soc})
+        opts: dict[str, Any] = {"date": date.isoformat(), "soc": self.soc}
+        base: Any = self.env.unwrapped
+        if getattr(base, "ev_enabled", False):  # Layer B: the evaluation EV start state is the nominal one (no noise)
+            opts["ev_soc"] = base.nominal_ev_soc(date)
+        return self.env.reset(seed=self.reset_seed, options=opts)
 
 
 def _make_env(data: pd.DataFrame | None, split: Split, cfg: HouseholdConfig) -> gym.Env:

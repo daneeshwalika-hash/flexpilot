@@ -49,7 +49,11 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 |---|---|---|---|---|---|---|---|---|---|
 | LP optimum | 1.792 ± 2.192 (days) | 1 | 0.00 | 91/0/0 | 0.98 | 10.0 | 0.00 | 2026-11-26 | af7d610+dirty |
 | LP_no_batt_grid | 1.846 ± 2.273 (days) | 1 | 0.02 | 91/0/0 | 0.00 | 10.1 | 0.00 | 2026-11-26 | af7d610+dirty |
+| Mode expert (LP -> modes) | 1.971 ± 2.261 (days) | 1 | 0.07 | 89/1/1 | 1.14 | 11.1 | 0.11 | 2026-11-26 | 8364d2f+dirty |
+| BC+PPO (Layer B) | 2.010 ± 0.035 (seeds) | 3 | 0.08 ± 0.01 | 90.0/1.0/0.0 | 0.29 ± 0.07 | 11.9 | 0.07 | 2026-11-26 | 8364d2f+dirty |
+| PPO 500k (Layer B) | 2.110 ± 0.030 (seeds) | 3 | 0.12 ± 0.01 | 90.7/0.3/0.0 | 0.00 ± 0.01 | 18.6 | 0.01 | 2026-11-26 | 8364d2f+dirty |
 | EV_SmartPV_dayplan | 2.134 ± 2.442 (days) | 1 | 0.13 | 90/0/1 | 0.00 | 11.2 | 0.00 | 2026-11-26 | a7025df+dirty |
+| BC-only (Layer B) | 2.240 ± 2.582 (days) | 1 | 0.17 | 84/7/0 | 0.89 | 10.3 | 0.30 | 2026-11-26 | 8364d2f+dirty |
 | EV_SmartCheapest | 2.311 ± 2.154 (days) | 1 | 0.20 | 86/1/4 | 0.00 | 10.2 | 0.00 | 2026-11-26 | af7d610+dirty |
 | EV_SmartPV | 2.738 ± 2.503 (days) | 1 | 0.36 | 89/1/1 | 0.00 | 20.9 | 0.00 | 2026-11-26 | a7025df+dirty |
 | EV_PVFirst | 3.063 ± 2.772 (days) | 1 | 0.49 | 81/10/0 | 0.00 | 11.4 | 0.00 | 2026-11-26 | af7d610+dirty |
@@ -62,7 +66,11 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 |---|---|---|---|---|---|---|---|---|---|
 | LP optimum | 1.886 ± 2.290 (days) | 1 | 0.00 | 61/0/0 | 1.09 | 10.3 | 0.00 | 2026-11-26 | af7d610+dirty |
 | LP_no_batt_grid | 1.946 ± 2.375 (days) | 1 | 0.02 | 61/0/0 | 0.00 | 10.3 | 0.00 | 2026-11-26 | af7d610+dirty |
+| Mode expert (LP -> modes) | 2.070 ± 2.336 (days) | 1 | 0.07 | 60/0/1 | 1.26 | 11.4 | 0.10 | 2026-11-26 | 8364d2f+dirty |
+| BC+PPO (Layer B) | 2.134 ± 0.052 (seeds) | 3 | 0.09 ± 0.02 | 60.0/1.0/0.0 | 0.30 ± 0.13 | 12.1 | 0.09 | 2026-11-26 | 8364d2f+dirty |
+| PPO 500k (Layer B) | 2.259 ± 0.045 (seeds) | 3 | 0.13 ± 0.02 | 60.7/0.3/0.0 | 0.00 ± 0.00 | 18.6 | 0.02 | 2026-11-26 | 8364d2f+dirty |
 | EV_SmartPV_dayplan | 2.275 ± 2.560 (days) | 1 | 0.14 | 61/0/0 | 0.00 | 11.0 | 0.00 | 2026-11-26 | a7025df+dirty |
+| BC-only (Layer B) | 2.305 ± 2.607 (days) | 1 | 0.15 | 58/3/0 | 1.00 | 10.6 | 0.26 | 2026-11-26 | 8364d2f+dirty |
 | EV_SmartCheapest | 2.459 ± 2.249 (days) | 1 | 0.21 | 58/1/2 | 0.00 | 9.9 | 0.00 | 2026-11-26 | af7d610+dirty |
 | EV_SmartPV | 2.938 ± 2.610 (days) | 1 | 0.38 | 60/1/0 | 0.00 | 21.6 | 0.00 | 2026-11-26 | a7025df+dirty |
 | EV_PVFirst | 3.173 ± 2.797 (days) | 1 | 0.46 | 58/3/0 | 0.00 | 11.2 | 0.00 | 2026-11-26 | af7d610+dirty |
@@ -75,14 +83,14 @@ _Superseded and hidden: 10 Layer B strategy/split results of the old design (fix
 ## Current best per layer
 
 - **Layer A (battery): CURRENT BEST = BC+PPO (150 ep)** - LP mode expert -> behaviour cloning 150 epochs (holdout acc 0.896) -> PPO 300k steps (lr 1e-4, clip 0.1, ent_coef 0), 3 seeds. val_unseen61 0.406 ± 0.014 €/day (SelfConsumption 0.492, LP 0.299), val91 0.370 ± 0.012, grid charging 0.55 kWh/day. Chosen by val_unseen; the margin over BC+PPO (30 ep) (0.410 ± 0.013) is within seed noise. Config configs/bc_ppo_e150.yaml, models results/models/bc_ppo_e150/. No further BC tuning planned.
-- **Layer B (battery + EV):** baselines only so far (design "consistent EV start v2", rules v3). Baseline to beat = **EV_SmartPV_dayplan** (PV_ONLY at >= 1.4 kW surplus, else cheapest hours before the departure; val91 2.134, val_unseen61 2.275 €/day); EV_SmartPV as specified (evening plan) is worse (2.938) and EV_SmartCheapest ignored PV (2.459). LP upper bound 1.792 / 1.886. Headroom vs the best rule 0.343 / 0.389 €/day (125 / 142 €/year): battery arbitrage 0.055 / 0.060, EV / coordination 0.288 / 0.329. Gate (>= 0.10 €/day on val_unseen61) passed. Checks: energy balance exact; SoC rise <= one FAST hour for the price-aware strategies. Config configs/household_layer_b.yaml, `scripts/evaluate_layer_b.py`.
+- **Layer B (battery + EV): CURRENT BEST = BC+PPO (Layer B)** - LP mode expert (15 actions) -> BC (150 epochs, joint holdout acc 0.841) -> PPO 300k (lr 1e-4, clip 0.1, ent_coef 0), 3 seeds: val_unseen61 2.134 ± 0.052 €/day (best rule 2.275, plain PPO 2.259 ± 0.045, LP 1.886), val91 2.010 ± 0.035; 36 % of the rule-to-LP gap; EV shortfall 0.09 kWh/day (about 9 % of departures below target), battery grid charging 0.30 kWh/day (LP 1.09). Configs configs/bc_ppo_layer_b.yaml, models results/models/bc_ppo_layer_b/, table results/layer_b_rl.md. Baselines (design "consistent EV start v2", rules v3) (design "consistent EV start v2", rules v3). Baseline to beat = **EV_SmartPV_dayplan** (PV_ONLY at >= 1.4 kW surplus, else cheapest hours before the departure; val91 2.134, val_unseen61 2.275 €/day); EV_SmartPV as specified (evening plan) is worse (2.938) and EV_SmartCheapest ignored PV (2.459). LP upper bound 1.792 / 1.886. Headroom vs the best rule 0.343 / 0.389 €/day (125 / 142 €/year): battery arbitrage 0.055 / 0.060, EV / coordination 0.288 / 0.329. Gate (>= 0.10 €/day on val_unseen61) passed. Checks: energy balance exact; SoC rise <= one FAST hour for the price-aware strategies. Config configs/household_layer_b.yaml, `scripts/evaluate_layer_b.py`.
 - Layer C (+ heat pump): not started.
 
 ## Open hypotheses
 
 - Fine-tuning drifts away from rare grid-charging because of noisy advantages (long-horizon credit assignment); a BC/KL regulariser (penalty for leaving the BC policy) could keep it.
 
-- Layer B: RL can add at most ~0.34 €/day (125 €/year; val_unseen61 0.39) over EV_SmartPV_dayplan; ~0.06 of it is battery arbitrage, ~0.29-0.33 is EV / coordination (mode granularity, PV use, terminal-credit effects not yet separated). Layer B RL should start from an LP behaviour-cloning warm start.
+- Layer B: BC+PPO took 0.14 €/day of the 0.39 €/day headroom over EV_SmartPV_dayplan on val_unseen61. The rest is still open: fine-tuning drifts away from battery grid charging (as in Layer A) and the agent misses the EV target on ~9 % of departures; a BC/KL regulariser or reward shaping might keep both.
 
 ## Rejected hypotheses
 

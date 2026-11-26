@@ -117,7 +117,7 @@ class SB3Policy:
 
     def act(self, obs: npt.NDArray[np.float32], env: FlexHomeEnv) -> int:
         action, _ = self._model.predict(obs, deterministic=True)
-        return int(action)
+        return int(action) if np.ndim(action) == 0 else np.asarray(action, dtype=np.int64)  # Layer B: [battery, EV]
 
 
 class _ResetAdapter:
@@ -162,6 +162,10 @@ def discover_policies_layer_b() -> dict[str, PolicySpec]:
     lp = importlib.import_module("flexpilot.baselines.lp_optimum").LPOptimumPolicy
     specs = [PolicySpec(ev_rules.IDLE_EV_REFERENCE, lambda cfg: _ResetAdapter(ev_rules.idle_ev_reference(cfg)))]
     specs += [PolicySpec(name, lambda cfg, c=cls: _ResetAdapter(c(cfg))) for name, cls in ev_rules.EV_RULES.items()]
+    models = MODELS_DIR / "bc_ppo_layer_b"  # trained by scripts/train_bc_ppo.py --config configs/bc_ppo_layer_b.yaml
+    for sub, label in (("bc_only", "BC-only (Layer B)"), ("bc_ppo_seed0", "BC+PPO (Layer B, seed 0)")):
+        if (models / sub / "best_model.zip").exists():
+            specs.append(PolicySpec(label, lambda cfg, p=models / sub / "best_model.zip": SB3Policy(p, "PPO")))
     specs.append(PolicySpec("LP optimum", lambda cfg: _ResetAdapter(lp(cfg))))
     return {s.label: s for s in specs}
 

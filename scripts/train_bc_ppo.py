@@ -4,6 +4,8 @@ Usage (stages are run in order; each stage reads what the earlier ones saved):
     uv run python scripts/train_bc_ppo.py --stage expert     # Part A: mode expert on val (GATE)
     uv run python scripts/train_bc_ppo.py --stage bc         # Part B: dataset, BC pretraining, BC-only on val
     uv run python scripts/train_bc_ppo.py --stage finetune   # Part C: PPO fine-tuning (3 seeds) + val
+    uv run python scripts/train_bc_ppo.py --config configs/bc_ppo_layer_b.yaml --stage expert|bc|finetune|plain_ppo
+        # Layer B (battery + EV): same pipeline on MultiDiscrete([5, 3]); plain_ppo = reference PPO without BC
     (use --config configs/bc_ppo_e150.yaml for the 150-epoch variant; the combined table is scripts/bc_ppo_table.py)
 
 All numbers live in the config (configs/bc_ppo.yaml). Every evaluation (91 val days and the 61 val_unseen days,
@@ -21,7 +23,6 @@ from typing import Any
 
 import gymnasium as gym
 import mlflow
-import yaml
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv
 
@@ -35,22 +36,25 @@ from flexpilot.agents.bc import (
 )
 from flexpilot.agents.mlflow_utils import setup_mlflow
 from flexpilot.agents.train_ppo import ENV_ID, train_ppo
+from flexpilot.baselines.ev_rules import EV_RULES
 from flexpilot.baselines.rules import SelfConsumptionPolicy
-from flexpilot.config import HouseholdConfig, load_config
+from flexpilot.config import HouseholdConfig, _read_yaml, load_config
 from flexpilot.data.loaders import PROJECT_ROOT
 from flexpilot.data.splits import load_hourly
 from flexpilot.env import FlexHomeEnv
 from flexpilot.eval.evaluate import SC_NAME, evaluate_strategy
 
 CONFIG_PATH = PROJECT_ROOT / "configs" / "bc_ppo.yaml"
-GATE_EUR_DAY = 0.03  # mode expert must beat SelfConsumption by this much (€/day), else stop
+GATE_EUR_DAY = 0.03  # Layer A: mode expert must beat SelfConsumption by this much (€/day), else stop
+GATE_EUR_DAY_B = 0.10  # Layer B: mode expert must beat the best rule by this much on val_unseen61, else stop
 MODE_NAMES = ("HOLD", "AUTO", "SAVE_PV", "GRID_HALF", "GRID_FULL")
 EXPERT = "Mode expert (LP -> modes)"
 SCRIPT = "scripts/train_bc_ppo.py"
 
 
 def load_yaml(path: Path = CONFIG_PATH) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text())
+    """Config mapping; a ``base: other.yaml`` key is loaded first and deep-merged under this file."""
+    return _read_yaml(Path(path))
 
 
 def describe(name: str, res: dict[str, dict[str, Any]]) -> str:
@@ -61,6 +65,22 @@ def describe(name: str, res: dict[str, dict[str, Any]]) -> str:
                    f"gap {m['opt_gap']:.2f}, b/w/e vs SC {m['better']:.1f}/{m['worse']:.1f}/{m['equal']:.1f}, "
                    f"grid-charge {m['grid_charge_kwh_day']:.2f} kWh/day")  # fmt: skip
     return "\n".join(out)
+
+
+def gate_passes_b(cfg: HouseholdConfig, env: FlexHomeEnv, soc: float, config_path: Path) -> bool:
+    """Layer B gate: the mode expert is >= GATE_EUR_DAY_B better than the best rule on val_unseen61 (also recorded)."""
+    kw: dict[str, Any] = {"script": SCRIPT, "record": False}
+    rules = {n: evaluate_strategy(n, [c(cfg)], env, soc, **kw)["val_unseen"]["metrics"]["cost_eur_day_mean"]
+             for n, c in EV_RULES.items()}  # fmt: skip
+    best = min(rules, key=lambda n: rules[n])
+    expert = evaluate_strategy(EXPERT, [ModeExpertPolicy(cfg)], env, soc, script=SCRIPT, config_path=config_path,
+                               note="Layer B mode expert (gate)")  # fmt: skip
+    cost = expert["val_unseen"]["metrics"]["cost_eur_day_mean"]
+    gain = rules[best] - cost
+    print(f"GATE (Layer B): mode expert {expert['val']['metrics']['cost_eur_day_mean']:.3f} (val91) / {cost:.3f} "
+          f"(val_unseen61) vs best rule {best} {rules[best]:.3f}: {gain:+.3f} better on val_unseen61 "
+          f"(need >= {GATE_EUR_DAY_B}) -> {'PASS' if gain >= GATE_EUR_DAY_B else 'FAIL'}")  # fmt: skip
+    return gain >= GATE_EUR_DAY_B
 
 
 def gate_passes(cfg: HouseholdConfig, env: FlexHomeEnv, soc: float) -> bool:
@@ -80,12 +100,37 @@ def make_bc_model(cfg: HouseholdConfig, seed: int) -> PPO:
     return PPO("MlpPolicy", env, seed=seed, device="cpu")
 
 
+def run_gate(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> bool:
+    if cfg.ev.enabled:
+        return gate_passes_b(cfg, env, y["val_start_soc"], args.config)
+    return gate_passes(cfg, env, y["val_start_soc"])
+
+
 def stage_expert(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> None:
-    gate_passes(cfg, env, y["val_start_soc"])
+    run_gate(cfg, y, env, args)
+
+
+def stage_plain_ppo(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> None:
+    """Reference: plain PPO (SB3 defaults, no behaviour cloning), seeds one after the other, evaluated together."""
+    f = y["plain_ppo"]
+    df = load_hourly()
+    paths: list[str] = []
+    for seed in f["seeds"]:
+        name = f"layerb_ppo_seed{seed}"
+        print(f"\n=== {name}: {f['total_timesteps']:,} steps ===", flush=True)
+        res = train_ppo(seed, f["total_timesteps"], f["n_envs"], ent_coef=0.0, data=df, config=cfg,
+                        out_dir=PROJECT_ROOT / f["out_root"] / name, eval_every_steps=y["finetune"]["eval_every_steps"],
+                        n_val_days=y["finetune"]["n_val_days"], name=name, mlflow_experiment=y["mlflow_experiment"])  # fmt: skip
+        paths.append(res.best_model_path)
+        print(f"  EvalCallback best on the 30 callback days: {res.best_val_net_cost_eur_day:.3f}")
+    name = f"PPO {f['total_timesteps'] // 1000}k ({y['label']})"
+    res_all = evaluate_strategy(name, paths, env, y["val_start_soc"], seeds=list(f["seeds"]), script=SCRIPT,
+                                config_path=args.config, model_paths=paths, note="plain PPO reference")  # fmt: skip
+    print(describe(name, res_all))
 
 
 def stage_bc(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> None:
-    if not gate_passes(cfg, env, y["val_start_soc"]):
+    if not run_gate(cfg, y, env, args):
         sys.exit("Gate not passed; not continuing.")
     seed, d, b = int(y["seed"]), y["dataset"], y["bc"]
     path = PROJECT_ROOT / d["path"]
@@ -100,7 +145,11 @@ def stage_bc(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: ar
                              on_progress=lambda n: print(f"  {n} episodes", flush=True) if n % 250 == 0 else None)  # fmt: skip
         save_dataset(data, path)
         print(f"Saved {path}")
-    print("Expert actions in the dataset:", {MODE_NAMES[i]: int((data["action"] == i).sum()) for i in range(5)})
+    if data["action"].ndim == 1:
+        print("Expert actions in the dataset:", {MODE_NAMES[i]: int((data["action"] == i).sum()) for i in range(5)})
+    else:  # Layer B: [battery mode, EV mode]
+        print("Expert battery modes:", {MODE_NAMES[i]: int((data["action"][:, 0] == i).sum()) for i in range(5)},
+              "EV modes:", {m: int((data["action"][:, 1] == i).sum()) for i, m in enumerate(("OFF", "PV_ONLY", "FAST"))})  # fmt: skip
 
     setup_mlflow(y["mlflow_experiment"])
     with mlflow.start_run(run_name=f"bc_pretrain_{y['label'].replace(' ', '')}") as run:
@@ -157,13 +206,14 @@ def stage_finetune(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, ar
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--stage", required=True, choices=["expert", "bc", "finetune"])
+    parser.add_argument("--stage", required=True, choices=["expert", "bc", "finetune", "plain_ppo"])
     parser.add_argument("--config", type=Path, default=CONFIG_PATH)
     args = parser.parse_args()
     y = load_yaml(args.config)
-    cfg = load_config()
+    cfg = load_config(PROJECT_ROOT / y["household_config"]) if "household_config" in y else load_config()
     env = FlexHomeEnv(data=load_hourly(), split="val", config=cfg)
-    {"expert": stage_expert, "bc": stage_bc, "finetune": stage_finetune}[args.stage](cfg, y, env, args)
+    stages = {"expert": stage_expert, "bc": stage_bc, "finetune": stage_finetune, "plain_ppo": stage_plain_ppo}
+    stages[args.stage](cfg, y, env, args)
 
 
 if __name__ == "__main__":
