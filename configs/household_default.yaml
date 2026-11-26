@@ -69,6 +69,7 @@ ev:
   shortfall_price_eur_per_kwh: 0.79  # public fast-charging replacement cost per kWh missing at departure
   # EV SoC at 00:00 = clip(target_soc - previous day's trip energy / capacity); the target if the previous day had no trip.
   # Training adds uniform noise +-start_soc_noise before clipping; evaluation uses the nominal value.
+  shield_margin_kwh: 0.5  # EVSafetyShield: force FAST when the target would no longer be reachable (margin in kWh stored)
   pv_plan_min_surplus_kw: 1.4  # EV_SmartPV rule: PV surplus after house load and battery needed to charge from PV (evcc-like)
   start_soc_noise: 0.10
   start_soc_clip: [0.1, 1.0]

@@ -107,6 +107,7 @@ class EVConfig:
     shortfall_price_eur_per_kwh: float = 0.79  # public fast-charging replacement cost
     # EV SoC at 00:00 = clip(target_soc - previous day's trip energy / capacity, clip) (target if no trip yesterday);
     # in training uniform noise of +-start_soc_noise is added before clipping.
+    shield_margin_kwh: float = 0.5  # EVSafetyShield: safety margin on the energy still needed before the departure
     pv_plan_min_surplus_kw: float = 1.4  # EV_SmartPV: PV surplus (after house and battery) needed to charge from PV
     start_soc_noise: float = 0.10
     start_soc_clip: tuple[float, float] = (0.1, 1.0)

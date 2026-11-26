@@ -54,6 +54,7 @@ EV_COLUMNS = [  # Layer B only
     "ev_shortfall_kwh",
     "ev_departures",
     "ev_departures_below_target",
+    "ev_shield_overrides",  # hours in which the EV safety shield forced FAST
 ]
 N_VAL_DAYS = 30  # fixed val days for learning curves / EvalCallback (Q-learning and PPO)
 
@@ -153,6 +154,7 @@ def day_metrics(hist: pd.DataFrame, capacity_kwh: float) -> dict[str, Any]:
             ev_shortfall_kwh=float(hist["ev_shortfall_kwh"].sum()),
             ev_departures=float(hist["ev_departures"].sum()),
             ev_departures_below_target=float((hist["ev_shortfall_kwh"] > FLOW_EPS_KWH).sum()),
+            ev_shield_overrides=float(hist["shield_override"].sum()),
         )
     return row
 
@@ -264,6 +266,7 @@ def ev_metrics(per_day: pd.DataFrame) -> dict[str, float]:
         "ev_shortfall_kwh_day": float(per_day["ev_shortfall_kwh"].mean()),
         "ev_departures_below_target": float(per_day["ev_departures_below_target"].sum()),
         "ev_departures": deps,
+        "ev_shield_overrides_day": float(per_day["ev_shield_overrides"].mean()),
         "ev_below_target_pct": 100.0 * float(per_day["ev_departures_below_target"].sum()) / deps if deps > 0 else 0.0,
     }
 

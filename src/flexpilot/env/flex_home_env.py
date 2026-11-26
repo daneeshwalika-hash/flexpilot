@@ -200,6 +200,7 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
         else:
             self.action_space = spaces.Discrete(N_MODES)
             self.observation_space = spaces.Box(-OBS_CLIP, OBS_CLIP, shape=(OBS_SIZE,), dtype=np.float32)
+        self._shield_flag = False  # set by the safety shield (Layer B), logged in the next step's info
         self._ev_soc = 0.0
         self._ev_start_soc = 0.0
         self._ev_day: EVDay = ev_day(self.days[0], self.cfg.ev.schedule)
@@ -334,6 +335,8 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
         if self.ev_enabled:
             ev_info = self._ev_transition(ev_kwh, ev_pv_kwh, ev_mode)
             ev_info["ev_in_nt"] = bool(self._window[i] == WINDOWS.index("low"))  # §14a low-tariff hour
+            ev_info["shield_override"] = self._shield_flag
+            self._shield_flag = False
             reward -= ev_info["ev_shortfall_eur"]
 
         self._t += 1
@@ -483,6 +486,10 @@ class FlexHomeEnv(gym.Env[npt.NDArray[np.float32], np.int64]):
     def delta_soc(self) -> float:
         """SoC now minus SoC at the episode start (-1..1); the terminal value depends on it."""
         return self.battery.soc - self.start_soc
+
+    def flag_shield_override(self) -> None:
+        """The EV safety shield overrode the EV action of the step about to be played (logged in its info)."""
+        self._shield_flag = True
 
     def nominal_ev_soc(self, date: dt.date) -> float:
         """Evaluation EV start SoC of ``date`` (Layer B), see ``nominal_ev_start_soc``."""
