@@ -20,6 +20,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | PPO 500k ent_coef=0.01 | 0.449 ± 0.011 (seeds) | 3 | 0.97 ± 0.06 | 18.3/28.0/44.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0 | 0.450 ± 0.009 (seeds) | 3 | 0.98 ± 0.05 | 16.0/28.3/46.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | SelfConsumption | 0.454 ± 1.546 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 2026-11-26 | 40f10b8+dirty |
+| PPO (seed 42, 500k steps) | 0.461 ± 1.494 (days) | 1 | 1.04 | 16/43/32 | 0.00 | 2026-11-26 | e60e964+dirty |
 | Q-learning (tabular) | 0.704 ± 0.126 (seeds) | 3 | 2.41 ± 0.71 | 18.7/71.3/1.0 | 0.69 ± 0.28 | 2026-11-26 | 40f10b8+dirty |
 | PriceThreshold | 1.188 ± 1.172 (days) | 1 | 5.15 | 15/76/0 | 5.60 | 2026-11-26 | 40f10b8+dirty |
 | Idle (no battery) | 1.567 ± 1.147 (days) | 1 | 7.28 | 8/83/0 | 0.00 | 2026-11-26 | 40f10b8+dirty |
@@ -37,6 +38,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | PPO 500k ent_coef=0.01 | 0.487 ± 0.011 (seeds) | 3 | 0.98 ± 0.06 | 12.3/19.0/29.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0 | 0.489 ± 0.008 (seeds) | 3 | 0.99 ± 0.04 | 10.7/19.3/31.0 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | SelfConsumption | 0.492 ± 1.669 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 2026-11-26 | 40f10b8+dirty |
+| PPO (seed 42, 500k steps) | 0.499 ± 1.620 (days) | 1 | 1.04 | 12/30/19 | 0.00 | 2026-11-26 | e60e964+dirty |
 | Q-learning (tabular) | 0.736 ± 0.138 (seeds) | 3 | 2.27 ± 0.72 | 12.3/47.7/1.0 | 0.80 ± 0.41 | 2026-11-26 | 40f10b8+dirty |
 | PriceThreshold | 1.220 ± 1.260 (days) | 1 | 4.79 | 12/49/0 | 5.64 | 2026-11-26 | 40f10b8+dirty |
 | Idle (no battery) | 1.565 ± 1.205 (days) | 1 | 6.59 | 8/53/0 | 0.00 | 2026-11-26 | 40f10b8+dirty |

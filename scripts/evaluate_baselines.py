@@ -33,7 +33,7 @@ from flexpilot.config import load_config
 from flexpilot.data.loaders import PROJECT_ROOT
 from flexpilot.data.splits import Split, load_hourly
 from flexpilot.env import FlexHomeEnv
-from flexpilot.eval.evaluate import evaluate
+from flexpilot.eval.evaluate import evaluate, evaluate_strategy
 from flexpilot.eval.plots import plot_episode
 
 TABLE_DIR = PROJECT_ROOT / "results" / "tables"
@@ -214,6 +214,24 @@ def main() -> None:
     print(format_table(summary))
 
     print_sanity_checks(per_day, env, cfg.battery.efficiency_roundtrip, args.start_soc)
+
+    # Record every strategy in the project brain (val: val91 + val_unseen61), see brain/BRAIN.md.
+    q_used = [s for s in args.q_seeds if (MODEL_DIR / f"q_table_seed{s}.npy").exists()]
+    records: list[tuple[str, list[Any], list[int | None], list[str] | None]] = [
+        (REFERENCE, [strategies[REFERENCE]], [None], None),
+        (SELF_CONSUMPTION, [strategies[SELF_CONSUMPTION]], [None], None),
+        ("PriceThreshold", [strategies["PriceThreshold"]], [None], None),
+        ("Q-learning (tabular)", [QLearningAgent().load(MODEL_DIR / f"q_table_seed{s}.npy") for s in q_used],
+         list(q_used), [str(MODEL_DIR / f"q_table_seed{s}.npy") for s in q_used]),
+        (ppo_label(args.ppo_model), [args.ppo_model], [None], [str(args.ppo_model)]),
+        ("LP optimum", [strategies[LP_NAME]], [None], None),
+    ]  # fmt: skip
+    for name, policies, seeds, paths in records:
+        if not policies or (isinstance(policies[0], Path) and not policies[0].exists()):
+            continue
+        evaluate_strategy(name, policies, env, args.start_soc, seeds=seeds, script="scripts/evaluate_baselines.py",
+                          model_paths=paths, final=args.final, note=f"split {args.split}")  # fmt: skip
+    print("Recorded in brain/runs.jsonl (leaderboard refreshed).")
 
     best = largest_spread_day(df, env.days)
     env.reset(seed=0, options={"date": best.isoformat(), "soc": args.start_soc})

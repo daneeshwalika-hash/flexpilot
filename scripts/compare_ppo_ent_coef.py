@@ -36,7 +36,7 @@ from flexpilot.config import load_config  # noqa: E402
 from flexpilot.data.loaders import PROJECT_ROOT  # noqa: E402
 from flexpilot.data.splits import Split, load_hourly  # noqa: E402
 from flexpilot.env import FlexHomeEnv  # noqa: E402
-from flexpilot.eval.evaluate import evaluate, evaluate_with_hours, fixed_val_days, run_metrics  # noqa: E402
+from flexpilot.eval.evaluate import evaluate, evaluate_strategy, evaluate_with_hours, fixed_val_days, run_metrics  # noqa: E402
 from flexpilot.eval.plots import CHARGE, DISCHARGE, INK_2, LOAD, SOC, _style  # noqa: E402
 
 TABLE_DIR = PROJECT_ROOT / "results" / "tables"
@@ -123,13 +123,14 @@ def main() -> None:
     parser.add_argument("--ent-coefs", type=float, nargs="+", default=[0.0, 0.01])
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
     parser.add_argument("--split", default="val", choices=["train", "val", "test"])
+    parser.add_argument("--final", action="store_true", help="required for --split test (one-time final evaluation)")
     args = parser.parse_args()
     split: Split = args.split
 
     cfg = load_config()
     env = FlexHomeEnv(data=load_hourly(), split=split, config=cfg)
-    sc_days, sc_hours = evaluate_with_hours(SelfConsumptionPolicy(cfg), env)
-    lp_days, lp_hours = evaluate_with_hours(LPOptimumPolicy(cfg), env)
+    sc_days, sc_hours = evaluate_with_hours(SelfConsumptionPolicy(cfg), env, final=args.final)
+    lp_days, lp_hours = evaluate_with_hours(LPOptimumPolicy(cfg), env, final=args.final)
     sc = sc_days.set_index("date")["net_cost_eur"]
     lp_mean = float(lp_days["net_cost_eur"].mean())
 
@@ -144,7 +145,7 @@ def main() -> None:
             if not (path / "best_model.zip").exists():
                 print(f"WARNING: {path / 'best_model.zip'} missing (run scripts/train_ppo.py --ent-coef {ent})")
                 continue
-            days, hours = evaluate_with_hours(path / "best_model.zip", env)
+            days, hours = evaluate_with_hours(path / "best_model.zip", env, final=args.final)
             rows.append({"strategy": f"PPO ent_coef={ent:g}", "ent_coef": ent, "seed": seed,
                          **run_metrics(days, hours, sc, lp_mean, cfg)})  # fmt: skip
             curves.setdefault(ent, []).append(load_curve(path))
@@ -166,6 +167,20 @@ def main() -> None:
     print(
         ppo.pivot(index="ent_coef", columns="seed", values="net_cost_eur_day").to_string(float_format="{:.3f}".format)
     )
+
+    # Record in the project brain (val: val91 + val_unseen61): SC, LP and PPO per ent_coef (all seeds together).
+    kw: dict[str, Any] = {"script": "scripts/compare_ppo_ent_coef.py", "final": args.final, "note": f"split {split}"}
+    evaluate_strategy(SC, [SelfConsumptionPolicy(cfg)], env, seeds=[None], **kw)
+    evaluate_strategy(LP, [LPOptimumPolicy(cfg)], env, seeds=[None], **kw)
+    for ent in args.ent_coefs:
+        found = [(seed, model_dir(seed, MODELS_DIR, ent_coef=ent)) for seed in args.seeds]
+        found = [(seed, p) for seed, p in found if (p / "best_model.zip").exists()]
+        if found:
+            steps = json.loads((found[0][1] / "train_info.json").read_text())["total_timesteps"] // 1000
+            evaluate_strategy(f"PPO {steps}k ent_coef={ent:g}", [p / "best_model.zip" for _, p in found], env,
+                              seeds=[seed for seed, _ in found], model_paths=[str(p / "best_model.zip") for _, p in found],
+                              **kw)  # fmt: skip
+    print("Recorded in brain/runs.jsonl (leaderboard refreshed).")
 
     val_dates = fixed_val_days(env)
     sc30 = float(evaluate(SelfConsumptionPolicy(cfg), env=env, dates=val_dates)["net_cost_eur"].mean())
