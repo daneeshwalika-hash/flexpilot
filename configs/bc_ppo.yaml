@@ -1,4 +1,5 @@
 # Behaviour cloning from the LP optimum + PPO fine-tuning (experiment "bc_ppo").
+label: "30 ep"               # strategy label suffix in the brain
 seed: 0                      # seed of dataset generation, BC split / shuffling and the PPO model init
 val_start_soc: 0.5           # same protocol as the val table
 mlflow_experiment: bc_ppo
@@ -27,6 +28,3 @@ finetune:
     ent_coef: 0.0
   out_root: results/models/bc_ppo    # one folder bc_ppo_seed<seed>/ per seed (best_model.zip)
 
-ppo_reference: results/models/ppo_seed42/best_model.zip   # "PPO 500k (existing)"
-table_path: results/bc_ppo_val.md
-runs_path: results/tables/bc_ppo_val_runs.csv

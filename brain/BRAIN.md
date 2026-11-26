@@ -13,7 +13,9 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 |---|---:|---:|---:|---:|---:|---|---|
 | LP optimum | 0.277 ± 1.352 (days) | 1 | 0.00 | 75/0/16 | 0.95 | 2026-11-26 | 40f10b8+dirty |
 | Mode expert (LP -> modes) | 0.320 ± 1.357 (days) | 1 | 0.24 | 65/12/14 | 1.07 | 2026-11-26 | 40f10b8+dirty |
+| BC+PPO (150 ep) | 0.370 ± 0.012 (seeds) | 3 | 0.53 ± 0.07 | 57.7/14.0/19.3 | 0.55 ± 0.05 | 2026-11-26 | 319dcc0+dirty |
 | BC+PPO (30 ep) | 0.377 ± 0.012 (seeds) | 3 | 0.57 ± 0.07 | 67.0/4.3/19.7 | 0.31 ± 0.16 | 2026-11-26 | 40f10b8+dirty |
+| BC-only (150 ep) | 0.403 ± 1.426 (days) | 1 | 0.71 | 54/24/13 | 0.69 | 2026-11-26 | 319dcc0+dirty |
 | BC-only (30 ep) | 0.405 ± 1.457 (days) | 1 | 0.72 | 67/8/16 | 0.44 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0.01 | 0.449 ± 0.011 (seeds) | 3 | 0.97 ± 0.06 | 18.3/28.0/44.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0 | 0.450 ± 0.009 (seeds) | 3 | 0.98 ± 0.05 | 16.0/28.3/46.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
@@ -28,8 +30,10 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 |---|---:|---:|---:|---:|---:|---|---|
 | LP optimum | 0.299 ± 1.471 (days) | 1 | 0.00 | 50/0/11 | 1.07 | 2026-11-26 | 40f10b8+dirty |
 | Mode expert (LP -> modes) | 0.342 ± 1.473 (days) | 1 | 0.22 | 45/8/8 | 1.17 | 2026-11-26 | 40f10b8+dirty |
+| BC+PPO (150 ep) | 0.406 ± 0.014 (seeds) | 3 | 0.56 ± 0.07 | 39.0/10.0/12.0 | 0.67 ± 0.05 | 2026-11-26 | 319dcc0+dirty |
 | BC+PPO (30 ep) | 0.410 ± 0.013 (seeds) | 3 | 0.57 ± 0.07 | 46.0/3.3/11.7 | 0.36 ± 0.19 | 2026-11-26 | 40f10b8+dirty |
 | BC-only (30 ep) | 0.438 ± 1.580 (days) | 1 | 0.72 | 47/5/9 | 0.49 | 2026-11-26 | 40f10b8+dirty |
+| BC-only (150 ep) | 0.438 ± 1.555 (days) | 1 | 0.72 | 37/17/7 | 0.85 | 2026-11-26 | 319dcc0+dirty |
 | PPO 500k ent_coef=0.01 | 0.487 ± 0.011 (seeds) | 3 | 0.98 ± 0.06 | 12.3/19.0/29.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0 | 0.489 ± 0.008 (seeds) | 3 | 0.99 ± 0.04 | 10.7/19.3/31.0 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | SelfConsumption | 0.492 ± 1.669 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 2026-11-26 | 40f10b8+dirty |
@@ -40,7 +44,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 
 ## Current best per layer
 
-- **Layer A (battery):** not yet decided (see leaderboard; choose by val_unseen, not val91).
+- **Layer A (battery): CURRENT BEST = BC+PPO (150 ep)** - LP mode expert -> behaviour cloning 150 epochs (holdout acc 0.896) -> PPO 300k steps (lr 1e-4, clip 0.1, ent_coef 0), 3 seeds. val_unseen61 0.406 ± 0.014 €/day (SelfConsumption 0.492, LP 0.299), val91 0.370 ± 0.012, grid charging 0.55 kWh/day. Chosen by val_unseen; the margin over BC+PPO (30 ep) (0.410 ± 0.013) is within seed noise. Config configs/bc_ppo_e150.yaml, models results/models/bc_ppo_e150/. No further BC tuning planned.
 - Layer B (+ EV): not started.
 - Layer C (+ heat pump): not started.
 

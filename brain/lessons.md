@@ -62,3 +62,10 @@
 - **Result:** Mode expert 0.320 EUR/day (gate passed), BC-only 0.405, BC+PPO 0.377 ± 0.012 (67/4/20 better/worse/equal vs SC, val91); grid charging 1.07 (expert) -> 0.44 (BC-only) -> 0.31 kWh/day (BC+PPO).
 - **Conclusion:** Partly confirmed: the expert start is needed (PPO 0.450 -> 0.377), but fine-tuning reduces grid charging again (0.44 -> 0.31 kWh/day, noisy long-horizon credit). BC+PPO is the main Layer-A agent. Caveat: checkpoints were selected on 30 of the 91 val days (selection bias).
 - **Next action:** Add val_unseen (61 days not used by the callback) to every evaluation; try longer BC training (150 epochs).
+
+## 2026-11-26 · A longer BC pretraining (150 instead of 30 epochs) gives a better imitation and a better BC+PPO agent
+- **Hypothesis:** A longer BC pretraining (150 instead of 30 epochs) gives a better imitation and a better BC+PPO agent
+- **Experiment:** Only change: BC max_epochs 30->150, patience 5->10 (configs/bc_ppo_e150.yaml); same dataset, PPO fine-tuning (300k steps, lr 1e-4, clip 0.1, 3 seeds) as before.
+- **Result:** BC stopped after 148 epochs (best 138): holdout acc 0.877 -> 0.896. BC-only val91 0.405 -> 0.403, val_unseen61 0.438 -> 0.438, grid charge 0.44 -> 0.69 kWh/day. BC+PPO val91 0.377 ± 0.012 -> 0.370 ± 0.012, val_unseen61 0.410 ± 0.013 -> 0.406 ± 0.014, grid charge 0.31 -> 0.55 ± 0.05 kWh/day; but better/worse/equal vs SC on val91 67/4/20 -> 58/14/19 (more days worse than SelfConsumption).
+- **Conclusion:** Small, within seed noise on cost (0.004 < std 0.014); the better imitation keeps more grid charging through fine-tuning (0.55 vs 0.31 kWh/day) but pays for it with more bad days. Chosen as current best Layer-A agent by val_unseen (rule), cost gap to LP still 0.106 €/day on val_unseen. BC+PPO captures about 44 % of the SC->LP gap on val_unseen.
+- **Next action:** No further BC tuning. Open: BC/KL regulariser against drift of the grid-charging; Layer B (EV).

@@ -179,8 +179,13 @@ def discover_policies(models_dir: str | Path = MODELS_DIR) -> dict[str, PolicySp
         specs.append(PolicySpec(label, lambda cfg, p=path: SB3Policy(p, "PPO")))
 
     # Behaviour cloning experiment (scripts/train_bc_ppo.py): BC-only and BC + PPO fine-tuning seed 0.
-    for sub, label in (("bc_only", "BC-only"), ("bc_ppo_seed0", "BC+PPO (seed 0)")):
-        path = models_dir / "bc_ppo" / sub / "best_model.zip"
+    for folder, sub, label in (
+        ("bc_ppo", "bc_only", "BC-only"),
+        ("bc_ppo", "bc_ppo_seed0", "BC+PPO (seed 0)"),
+        ("bc_ppo_e150", "bc_only", "BC-only (150 ep)"),
+        ("bc_ppo_e150", "bc_ppo_seed0", "BC+PPO (150 ep, seed 0)"),
+    ):
+        path = models_dir / folder / sub / "best_model.zip"
         if path.exists():
             specs.append(PolicySpec(label, lambda cfg, p=path: SB3Policy(p, "PPO")))
 
