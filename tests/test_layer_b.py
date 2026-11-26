@@ -291,3 +291,73 @@ def test_lp_without_battery_grid_charge_never_grid_charges(sample: pd.DataFrame,
     assert grid_charge_stats(hours, cfg_b)["grid_charge_kwh_day"] == pytest.approx(0.0, abs=1e-6)
     free, _ = evaluate_with_hours(LPOptimumPolicy(cfg_b), env, dates=dates)
     assert free["net_cost_eur"].mean() <= days["net_cost_eur"].mean() + 1e-6  # the constraint can only cost money
+
+
+# ---------------------------------------------------------------------------------------
+# EV_SmartPV
+# ---------------------------------------------------------------------------------------
+class _StubEnv:
+    """Minimal env interface for the rules: hand-made prices, EV state and PV."""
+
+    def __init__(self, t: int, prices: list[float], departure: int | None, needed_kwh: float, pv_surplus_kw: float = 0.0):
+        from types import SimpleNamespace
+
+        self.t = t
+        self._prices, self._dep, self._needed, self._surplus = prices, departure, needed_kwh, pv_surplus_kw
+        self.battery = SimpleNamespace(soc=0.95, soc_max=0.95, capacity_kwh=10.0, eta=0.95**0.5, max_power_kw=5.0)
+
+    def ev_state(self) -> dict:  # type: ignore[type-arg]
+        return {"soc": 0.5, "at_home": True, "departure_hour": self._dep, "needed_kwh": self._needed}
+
+    def day_inputs(self) -> pd.DataFrame:
+        return pd.DataFrame({"buy_price": self._prices})
+
+    def current_inputs(self) -> dict[str, float]:
+        return {"pv_kw": self._surplus + 0.3, "load_kw": 0.3}
+
+
+def test_smart_pv_picks_the_k_cheapest_hours(cfg_b: HouseholdConfig) -> None:
+    from flexpilot.baselines.ev_rules import EVSmartPVDayPlanPolicy, EVSmartPVPolicy
+
+    prices = [0.30, 0.25, 0.10, 0.12, 0.40, 0.11, 0.35, 0.50] + [0.3] * 16
+    # needs 20 kWh stored = ceil(20 / 9.9) = 3 FAST hours before the departure at 08:00 -> cheapest: hours 2, 3, 5
+    # (re-planned every hour: each FAST hour stores 9.9 kWh and lowers the remaining need)
+    chosen, needed = [], 20.0
+    for t in range(8):
+        if EVSmartPVPolicy(cfg_b).ev_mode(_StubEnv(t, prices, 8, needed)) == EVMode.FAST:  # type: ignore[arg-type]
+            chosen.append(t)
+            needed = max(0.0, needed - 9.9)
+    assert chosen == [2, 3, 5]
+    # no departure left today: the evening plan (EV_SmartPV) charges in the cheapest remaining hours, the day plan not
+    evening_prices, evening, needed = [0.3] * 18 + [0.5, 0.2, 0.3, 0.4, 0.45, 0.6], [], 5.0
+    for t in range(18, 24):
+        if EVSmartPVPolicy(cfg_b).ev_mode(_StubEnv(t, evening_prices, None, needed)) == EVMode.FAST:  # type: ignore[arg-type]
+            evening.append(t)
+            needed = 0.0
+    assert evening == [19]
+    stub = _StubEnv(19, [0.3] * 18 + [0.5, 0.2, 0.3, 0.4, 0.45, 0.6], None, 5.0)
+    assert EVSmartPVDayPlanPolicy(cfg_b).ev_mode(stub) == EVMode.OFF  # type: ignore[arg-type]
+    # nothing needed -> OFF
+    assert EVSmartPVPolicy(cfg_b).ev_mode(_StubEnv(2, prices, 8, 0.0)) == EVMode.OFF  # type: ignore[arg-type]
+
+
+def test_smart_pv_uses_pv_only_when_surplus_is_large_enough(cfg_b: HouseholdConfig) -> None:
+    from flexpilot.baselines.ev_rules import EVSmartPVPolicy
+
+    prices = [0.3] * 24
+    rule = EVSmartPVPolicy(cfg_b)  # battery full in the stub: it takes none of the surplus
+    assert rule.ev_mode(_StubEnv(12, prices, None, 0.0, pv_surplus_kw=1.5)) == EVMode.PV_ONLY  # type: ignore[arg-type]
+    assert rule.ev_mode(_StubEnv(12, prices, None, 0.0, pv_surplus_kw=1.3)) == EVMode.OFF  # type: ignore[arg-type]
+    # the battery takes the surplus first (empty battery): not enough is left for the EV
+    empty = _StubEnv(12, prices, None, 0.0, pv_surplus_kw=1.5)
+    empty.battery.soc = 0.2
+    assert rule.ev_mode(empty) == EVMode.OFF  # type: ignore[arg-type]
+
+
+def test_smart_pv_never_misses_the_target_on_the_sample(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    from flexpilot.baselines.ev_rules import EVSmartPVDayPlanPolicy, EVSmartPVPolicy
+
+    env = env_b(sample, cfg_b)
+    for cls in (EVSmartPVPolicy, EVSmartPVDayPlanPolicy):
+        days = evaluate(cls(cfg_b), env=env)
+        assert days["ev_shortfall_kwh"].sum() == pytest.approx(0.0, abs=1e-6), cls.__name__
