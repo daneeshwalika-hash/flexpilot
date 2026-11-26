@@ -22,6 +22,7 @@ Policies are discovered as soon as their code / model files appear:
 * Q-learning: ``results/models/q_table_*.npy`` plus a loader
   ``flexpilot.agents.q_learning.load_q_policy(path) -> Policy``.
 * PPO: ``results/models/ppo_*/best_model.zip`` (Stable-Baselines3, loaded on CPU).
+* Behaviour cloning: ``results/models/bc_ppo/bc_only/`` and ``bc_ppo/bc_ppo_seed0/best_model.zip``.
 
 Missing hooks or files simply mean the policy is not offered.
 """
@@ -176,6 +177,12 @@ def discover_policies(models_dir: str | Path = MODELS_DIR) -> dict[str, PolicySp
     for path in sorted(models_dir.glob("ppo_*/best_model.zip")):
         label = f"PPO ({path.parent.name.removeprefix('ppo_')})"
         specs.append(PolicySpec(label, lambda cfg, p=path: SB3Policy(p, "PPO")))
+
+    # Behaviour cloning experiment (scripts/train_bc_ppo.py): BC-only and BC + PPO fine-tuning seed 0.
+    for sub, label in (("bc_only", "BC-only"), ("bc_ppo_seed0", "BC+PPO (seed 0)")):
+        path = models_dir / "bc_ppo" / sub / "best_model.zip"
+        if path.exists():
+            specs.append(PolicySpec(label, lambda cfg, p=path: SB3Policy(p, "PPO")))
 
     lp = _hook("flexpilot.baselines.lp_optimum", "LPOptimumPolicy")
     if lp is not None:

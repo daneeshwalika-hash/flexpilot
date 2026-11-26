@@ -42,6 +42,7 @@ COLUMNS = [
     "battery_export_kwh",
     "grid_charge_last_hour_kwh",
 ]
+EQUAL_TOL_EUR = 1e-6  # per-day differences up to this count as "equal" (same as scripts/evaluate_baselines.py)
 N_VAL_DAYS = 30  # fixed val days for learning curves / EvalCallback (Q-learning and PPO)
 
 
@@ -198,3 +199,20 @@ def grid_charge_stats(hourly: pd.DataFrame, cfg: HouseholdConfig) -> dict[str, f
         out[f"hours_{label}"] = float(in_window.sum())
         out[f"grid_charge_share_{label}"] = float(charged[in_window].mean()) if in_window.any() else float("nan")
     return out
+
+
+def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_mean: float,
+                cfg: HouseholdConfig) -> dict[str, float]:  # fmt: skip
+    """One strategy run on the split: cost, gap, paired comparison vs SC, cycles, grid charging."""
+    cost = per_day.set_index("date")["net_cost_eur"]
+    diff = cost - sc.loc[cost.index]
+    return {
+        "net_cost_eur_day": cost.mean(),
+        "optimality_gap": (cost.mean() - lp_mean) / (sc.mean() - lp_mean),
+        "diff_vs_sc_eur_day": diff.mean(),
+        "days_better": float((diff < -EQUAL_TOL_EUR).sum()),
+        "days_worse": float((diff > EQUAL_TOL_EUR).sum()),
+        "days_equal": float((diff.abs() <= EQUAL_TOL_EUR).sum()),
+        "cycles_day": per_day["equivalent_full_cycles"].mean(),
+        **grid_charge_stats(hourly, cfg),
+    }

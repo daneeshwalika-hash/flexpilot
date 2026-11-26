@@ -214,16 +214,21 @@ def train_ppo(
     use_mlflow: bool = True,
     ppo_kwargs: dict[str, Any] | None = None,
     verbose: int = 0,
+    init_policy: dict[str, Any] | None = None,
+    name: str | None = None,
+    mlflow_experiment: str | None = None,
 ) -> PPOTrainResult:
     """Train PPO, keep the best model on the fixed val days, save best and final model.
 
     ``ent_coef`` is the PPO entropy coefficient (SB3 default 0.0); all other hyperparameters are
     SB3 defaults. ``ppo_kwargs`` overrides SB3 defaults (only used by fast tests).
     MLflow: experiment "flexpilot", run ``run_name(seed, ent_coef)`` (params, eval curve, timing).
+    ``init_policy`` (a policy ``state_dict``, e.g. from behaviour cloning) starts from that policy
+    instead of a random one; ``name`` / ``mlflow_experiment`` override the run name / MLflow experiment.
     """
     cfg = config or load_config()
     n_envs = n_envs or default_n_envs()
-    name = run_name(seed, ent_coef)
+    name = name or run_name(seed, ent_coef)
     out = Path(out_dir) if out_dir is not None else model_dir(seed, ent_coef=ent_coef)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -240,14 +245,16 @@ def train_ppo(
         tensorboard_log=str(tensorboard_dir) if tensorboard_dir is not None else None,
         **{"ent_coef": ent_coef, **(ppo_kwargs or {})},
     )
+    if init_policy is not None:
+        model.policy.load_state_dict(init_policy)
     hp = ppo_hyperparameters(model)  # includes ent_coef
 
     run_ctx: Any = None
     if use_mlflow:
-        setup_mlflow()
+        setup_mlflow(mlflow_experiment) if mlflow_experiment else setup_mlflow()
         run_ctx = mlflow.start_run(run_name=name)
         mlflow.log_params({**hp, "algo": "PPO", "run_name": name, "seed": seed, "n_envs": n_envs, "total_timesteps": total_timesteps,
-                           "vec_env": type(train_env.venv).__name__, "vec_normalize": False,
+                           "vec_env": type(train_env.venv).__name__, "vec_normalize": False, "init_from_bc": init_policy is not None,
                            "eval_every_steps": eval_every_steps, "n_val_days": len(val_dates),
                            "val_start_soc": VAL_START_SOC, "val_reset_seed": VAL_RESET_SEED,
                            "obs_size": int(train_env.observation_space.shape[0])})  # fmt: skip

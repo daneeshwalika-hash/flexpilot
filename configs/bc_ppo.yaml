@@ -1,0 +1,32 @@
+# Behaviour cloning from the LP optimum + PPO fine-tuning (experiment "bc_ppo").
+seed: 0                      # seed of dataset generation, BC split / shuffling and the PPO model init
+val_start_soc: 0.5           # same protocol as the val table
+mlflow_experiment: bc_ppo
+
+dataset:
+  n_episodes: 1500           # train-split episodes (random day + random start SoC), 24 samples each
+  path: data/processed/bc_dataset.npz   # git-ignored
+
+bc:
+  lr: 0.001                  # Adam
+  batch_size: 256
+  max_epochs: 30
+  holdout_frac: 0.10         # share of EPISODES held out for early stopping
+  patience: 5                # epochs without holdout cross-entropy improvement
+  model_dir: results/models/bc_ppo/bc_only
+
+finetune:
+  seeds: [0, 1, 2]
+  total_timesteps: 300000
+  n_envs: 8
+  eval_every_steps: 20000
+  n_val_days: 30
+  ppo:                       # everything else = SB3 defaults, as in scripts/train_ppo.py
+    learning_rate: 0.0001
+    clip_range: 0.1
+    ent_coef: 0.0
+  out_root: results/models/bc_ppo    # one folder bc_ppo_seed<seed>/ per seed (best_model.zip)
+
+ppo_reference: results/models/ppo_seed42/best_model.zip   # "PPO 500k (existing)"
+table_path: results/bc_ppo_val.md
+runs_path: results/tables/bc_ppo_val_runs.csv

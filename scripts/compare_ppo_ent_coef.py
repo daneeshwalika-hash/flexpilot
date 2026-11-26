@@ -32,39 +32,21 @@ import pandas as pd  # noqa: E402
 from flexpilot.agents.train_ppo import MODELS_DIR, model_dir  # noqa: E402
 from flexpilot.baselines.lp_optimum import LPOptimumPolicy  # noqa: E402
 from flexpilot.baselines.rules import SelfConsumptionPolicy  # noqa: E402
-from flexpilot.config import HouseholdConfig, load_config  # noqa: E402
+from flexpilot.config import load_config  # noqa: E402
 from flexpilot.data.loaders import PROJECT_ROOT  # noqa: E402
 from flexpilot.data.splits import Split, load_hourly  # noqa: E402
 from flexpilot.env import FlexHomeEnv  # noqa: E402
-from flexpilot.eval.evaluate import evaluate, evaluate_with_hours, fixed_val_days, grid_charge_stats  # noqa: E402
+from flexpilot.eval.evaluate import evaluate, evaluate_with_hours, fixed_val_days, run_metrics  # noqa: E402
 from flexpilot.eval.plots import CHARGE, DISCHARGE, INK_2, LOAD, SOC, _style  # noqa: E402
 
 TABLE_DIR = PROJECT_ROOT / "results" / "tables"
 FIG_DIR = PROJECT_ROOT / "results" / "figures"
-EQUAL_TOL_EUR = 1e-6  # same tolerance as scripts/evaluate_baselines.py
 SC, LP = "SelfConsumption", "LP optimum"
 LINE_COLORS = (SOC, LOAD, CHARGE)  # one per ent_coef
 METRICS = (
     "net_cost_eur_day", "optimality_gap", "diff_vs_sc_eur_day", "days_better", "days_worse", "days_equal",
     "cycles_day", "grid_charge_kwh_day", "grid_charge_share_NT", "grid_charge_share_ST", "grid_charge_share_HT",
 )  # fmt: skip
-
-
-def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_mean: float,
-                cfg: HouseholdConfig) -> dict[str, float]:  # fmt: skip
-    """One strategy run on the split: cost, gap, paired comparison vs SC, cycles, grid charging."""
-    cost = per_day.set_index("date")["net_cost_eur"]
-    diff = cost - sc.loc[cost.index]
-    return {
-        "net_cost_eur_day": cost.mean(),
-        "optimality_gap": (cost.mean() - lp_mean) / (sc.mean() - lp_mean),
-        "diff_vs_sc_eur_day": diff.mean(),
-        "days_better": float((diff < -EQUAL_TOL_EUR).sum()),
-        "days_worse": float((diff > EQUAL_TOL_EUR).sum()),
-        "days_equal": float((diff.abs() <= EQUAL_TOL_EUR).sum()),
-        "cycles_day": per_day["equivalent_full_cycles"].mean(),
-        **grid_charge_stats(hourly, cfg),
-    }
 
 
 def summarise(runs: pd.DataFrame) -> pd.DataFrame:
