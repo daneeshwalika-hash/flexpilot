@@ -9,7 +9,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 <!-- LEADERBOARD:START -->
 **Layer A (battery) - val (91 days)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
 
-| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
+| Strategy | Net cost €/day | Seeds | Opt. gap (SC=1) | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
 |---|---|---|---|---|---|---|---|
 | LP optimum | 0.283 ± 1.367 (days) | 1 | 0.00 | 72/0/19 | 0.77 | 2026-11-27 | 35459f6+dirty |
 | Mode expert (LP -> modes) | 0.317 ± 1.377 (days) | 1 | 0.24 | 65/11/15 | 0.91 | 2026-11-27 | 9a66c64+dirty |
@@ -23,7 +23,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 
 **Layer A (battery) - val_unseen (61 days, not used by the EvalCallback)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
 
-| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
+| Strategy | Net cost €/day | Seeds | Opt. gap (SC=1) | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
 |---|---|---|---|---|---|---|---|
 | LP optimum | 0.302 ± 1.480 (days) | 1 | 0.00 | 48/0/13 | 0.92 | 2026-11-27 | 35459f6+dirty |
 | Mode expert (LP -> modes) | 0.341 ± 1.492 (days) | 1 | 0.25 | 45/8/8 | 1.10 | 2026-11-27 | 9a66c64+dirty |
@@ -37,49 +37,49 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 
 **Layer B (battery + EV) - val (91 days)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
 
-| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs EV_Immediate | Grid kWh/day | EV kWh/day | EV shortfall kWh/day | Date | Commit |
+| Strategy | Net cost €/day | Seeds | Opt. gap (EV_SmartPV_dayplan=1) | Better/worse/equal vs EV_Immediate (older records) / EV_SmartPV_dayplan | Grid kWh/day | EV kWh/day | EV shortfall kWh/day | Date | Commit |
 |---|---|---|---|---|---|---|---|---|---|
 | LP optimum | 2.162 ± 2.240 (days) | 1 | 0.00 | 91/0/0 | 0.85 | 10.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| LP_no_batt_grid | 2.193 ± 2.287 (days) | 1 | 0.02 | 91/0/0 | 0.00 | 10.4 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| Mode expert (LP -> modes)+Shield | 2.374 ± 2.295 (days) | 1 | 0.11 | 85/5/1 | 1.12 | 12.8 | 0.00 | 2026-11-27 | 9a66c64+dirty |
-| BC+PPO (Layer B)+Shield | 2.426 ± 0.012 (seeds) | 3 | 0.14 ± 0.01 | 86.3/4.7/0.0 | 0.70 ± 0.05 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
-| Mode expert (LP -> modes) | 2.459 ± 2.467 (days) | 1 | 0.15 | 85/5/1 | 1.12 | 11.4 | 0.21 | 2026-11-27 | 35459f6+dirty |
-| EV_SmartPV_dayplan | 2.500 ± 2.385 (days) | 1 | 0.17 | 90/0/1 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| BC-only (Layer B)+Shield | 2.524 ± 2.334 (days) | 1 | 0.19 | 84/7/0 | 0.89 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
-| PPO 500k (Layer B)+Shield | 2.532 ± 0.020 (seeds) | 3 | 0.19 ± 0.01 | 85.0/6.0/0.0 | 0.00 ± 0.00 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
-| PPO 500k (Layer B) | 2.572 ± 0.036 (seeds) | 3 | 0.21 ± 0.02 | 86.0/5.0/0.0 | 0.00 ± 0.00 | 10.9 | 0.14 | 2026-11-27 | e94295d+dirty |
-| BC+PPO (Layer B) | 2.648 ± 0.016 (seeds) | 3 | 0.25 ± 0.01 | 84.7/6.3/0.0 | 0.74 ± 0.03 | 10.5 | 0.36 | 2026-11-27 | e94295d+dirty |
-| EV_SmartCheapest | 2.652 ± 2.128 (days) | 1 | 0.25 | 86/1/4 | 0.00 | 10.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| DQN 500k (Layer B)+Shield | 2.660 ± 0.031 (seeds) | 3 | 0.26 ± 0.02 | 80.0/11.0/0.0 | 0.27 ± 0.12 | 12.4 | 0.00 | 2026-11-27 | e94295d+dirty |
-| EV_PVFirst | 2.759 ± 2.527 (days) | 1 | 0.31 | 83/8/0 | 0.00 | 11.4 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| EV_SmartPV | 2.866 ± 2.426 (days) | 1 | 0.36 | 89/1/1 | 0.00 | 20.5 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| BC-only (Layer B) | 2.914 ± 3.249 (days) | 1 | 0.39 | 80/11/0 | 0.93 | 10.3 | 0.55 | 2026-11-27 | e94295d+dirty |
-| DQN 500k (Layer B) | 3.119 ± 0.033 (seeds) | 3 | 0.49 ± 0.02 | 74.0/17.0/0.0 | 0.40 ± 0.12 | 10.3 | 0.65 | 2026-11-27 | e94295d+dirty |
-| EV_Immediate | 4.109 ± 2.491 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 20.1 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| Idle (EV_Immediate, no battery) | 5.224 ± 2.278 (days) | 1 | 1.57 | 8/83/0 | 0.00 | 20.1 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| LP_no_batt_grid | 2.193 ± 2.287 (days) | 1 | 0.09 | 91/0/0 | 0.00 | 10.4 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| Mode expert (LP -> modes)+Shield | 2.374 ± 2.295 (days) | 1 | 0.63 | 85/5/1 | 1.12 | 12.8 | 0.00 | 2026-11-27 | 9a66c64+dirty |
+| BC+PPO (Layer B)+Shield | 2.426 ± 0.012 (seeds) | 3 | 0.78 ± 0.04 | 86.3/4.7/0.0 | 0.70 ± 0.05 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
+| Mode expert (LP -> modes) | 2.459 ± 2.467 (days) | 1 | 0.88 | 85/5/1 | 1.12 | 11.4 | 0.21 | 2026-11-27 | 35459f6+dirty |
+| EV_SmartPV_dayplan | 2.500 ± 2.385 (days) | 1 | 1.00 | 90/0/1 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B)+Shield | 2.524 ± 2.334 (days) | 1 | 1.07 | 84/7/0 | 0.89 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
+| PPO 500k (Layer B)+Shield | 2.532 ± 0.020 (seeds) | 3 | 1.10 ± 0.06 | 85.0/6.0/0.0 | 0.00 ± 0.00 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
+| PPO 500k (Layer B) | 2.572 ± 0.036 (seeds) | 3 | 1.21 ± 0.11 | 86.0/5.0/0.0 | 0.00 ± 0.00 | 10.9 | 0.14 | 2026-11-27 | e94295d+dirty |
+| BC+PPO (Layer B) | 2.648 ± 0.016 (seeds) | 3 | 1.44 ± 0.05 | 84.7/6.3/0.0 | 0.74 ± 0.03 | 10.5 | 0.36 | 2026-11-27 | e94295d+dirty |
+| EV_SmartCheapest | 2.652 ± 2.128 (days) | 1 | 1.45 | 86/1/4 | 0.00 | 10.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| DQN 500k (Layer B)+Shield | 2.660 ± 0.031 (seeds) | 3 | 1.48 ± 0.09 | 80.0/11.0/0.0 | 0.27 ± 0.12 | 12.4 | 0.00 | 2026-11-27 | e94295d+dirty |
+| EV_PVFirst | 2.759 ± 2.527 (days) | 1 | 1.77 | 83/8/0 | 0.00 | 11.4 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| EV_SmartPV | 2.866 ± 2.426 (days) | 1 | 2.09 | 89/1/1 | 0.00 | 20.5 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B) | 2.914 ± 3.249 (days) | 1 | 2.23 | 80/11/0 | 0.93 | 10.3 | 0.55 | 2026-11-27 | e94295d+dirty |
+| DQN 500k (Layer B) | 3.119 ± 0.033 (seeds) | 3 | 2.84 ± 0.10 | 74.0/17.0/0.0 | 0.40 ± 0.12 | 10.3 | 0.65 | 2026-11-27 | e94295d+dirty |
+| EV_Immediate | 4.109 ± 2.491 (days) | 1 | 5.77 | 0/0/91 | 0.00 | 20.1 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| Idle (EV_Immediate, no battery) | 5.224 ± 2.278 (days) | 1 | 9.08 | 8/83/0 | 0.00 | 20.1 | 0.00 | 2026-11-27 | 35459f6+dirty |
 
 **Layer B (battery + EV) - val_unseen (61 days, not used by the EvalCallback)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
 
-| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs EV_Immediate | Grid kWh/day | EV kWh/day | EV shortfall kWh/day | Date | Commit |
+| Strategy | Net cost €/day | Seeds | Opt. gap (EV_SmartPV_dayplan=1) | Better/worse/equal vs EV_Immediate (older records) / EV_SmartPV_dayplan | Grid kWh/day | EV kWh/day | EV shortfall kWh/day | Date | Commit |
 |---|---|---|---|---|---|---|---|---|---|
 | LP optimum | 2.268 ± 2.310 (days) | 1 | 0.00 | 61/0/0 | 0.98 | 10.5 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| LP_no_batt_grid | 2.302 ± 2.358 (days) | 1 | 0.02 | 61/0/0 | 0.00 | 10.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| Mode expert (LP -> modes)+Shield | 2.483 ± 2.360 (days) | 1 | 0.10 | 60/0/1 | 1.25 | 12.9 | 0.00 | 2026-11-27 | 9a66c64+dirty |
-| BC+PPO (Layer B)+Shield | 2.529 ± 0.016 (seeds) | 3 | 0.13 ± 0.01 | 61.0/0.0/0.0 | 0.88 ± 0.04 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
-| Mode expert (LP -> modes) | 2.577 ± 2.531 (days) | 1 | 0.15 | 58/2/1 | 1.25 | 11.6 | 0.21 | 2026-11-27 | 35459f6+dirty |
-| BC-only (Layer B)+Shield | 2.638 ± 2.444 (days) | 1 | 0.18 | 60/1/0 | 1.02 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
-| EV_SmartPV_dayplan | 2.651 ± 2.459 (days) | 1 | 0.19 | 61/0/0 | 0.00 | 11.0 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| PPO 500k (Layer B)+Shield | 2.655 ± 0.031 (seeds) | 3 | 0.19 ± 0.01 | 60.0/1.0/0.0 | 0.00 ± 0.00 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
-| PPO 500k (Layer B) | 2.707 ± 0.019 (seeds) | 3 | 0.21 ± 0.01 | 59.3/1.7/0.0 | 0.00 ± 0.00 | 10.9 | 0.15 | 2026-11-27 | e94295d+dirty |
-| DQN 500k (Layer B)+Shield | 2.796 ± 0.033 (seeds) | 3 | 0.26 ± 0.02 | 57.7/3.3/0.0 | 0.26 ± 0.12 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
-| EV_SmartCheapest | 2.806 ± 2.190 (days) | 1 | 0.26 | 58/1/2 | 0.00 | 9.9 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| BC+PPO (Layer B) | 2.825 ± 0.043 (seeds) | 3 | 0.27 ± 0.02 | 57.3/3.7/0.0 | 0.89 ± 0.02 | 10.6 | 0.44 | 2026-11-27 | e94295d+dirty |
-| EV_PVFirst | 2.888 ± 2.547 (days) | 1 | 0.30 | 60/1/0 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| EV_SmartPV | 3.064 ± 2.485 (days) | 1 | 0.39 | 60/1/0 | 0.00 | 21.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| BC-only (Layer B) | 3.094 ± 3.444 (days) | 1 | 0.40 | 56/5/0 | 1.08 | 10.2 | 0.65 | 2026-11-27 | e94295d+dirty |
-| DQN 500k (Layer B) | 3.303 ± 0.061 (seeds) | 3 | 0.50 ± 0.03 | 53.7/7.3/0.0 | 0.33 ± 0.15 | 10.3 | 0.71 | 2026-11-27 | e94295d+dirty |
-| EV_Immediate | 4.332 ± 2.471 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
-| Idle (EV_Immediate, no battery) | 5.406 ± 2.178 (days) | 1 | 1.52 | 8/53/0 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| LP_no_batt_grid | 2.302 ± 2.358 (days) | 1 | 0.09 | 61/0/0 | 0.00 | 10.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| Mode expert (LP -> modes)+Shield | 2.483 ± 2.360 (days) | 1 | 0.56 | 60/0/1 | 1.25 | 12.9 | 0.00 | 2026-11-27 | 9a66c64+dirty |
+| BC+PPO (Layer B)+Shield | 2.529 ± 0.016 (seeds) | 3 | 0.68 ± 0.04 | 61.0/0.0/0.0 | 0.88 ± 0.04 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
+| Mode expert (LP -> modes) | 2.577 ± 2.531 (days) | 1 | 0.81 | 58/2/1 | 1.25 | 11.6 | 0.21 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B)+Shield | 2.638 ± 2.444 (days) | 1 | 0.97 | 60/1/0 | 1.02 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
+| EV_SmartPV_dayplan | 2.651 ± 2.459 (days) | 1 | 1.00 | 61/0/0 | 0.00 | 11.0 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| PPO 500k (Layer B)+Shield | 2.655 ± 0.031 (seeds) | 3 | 1.01 ± 0.08 | 60.0/1.0/0.0 | 0.00 ± 0.00 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
+| PPO 500k (Layer B) | 2.707 ± 0.019 (seeds) | 3 | 1.15 ± 0.05 | 59.3/1.7/0.0 | 0.00 ± 0.00 | 10.9 | 0.15 | 2026-11-27 | e94295d+dirty |
+| DQN 500k (Layer B)+Shield | 2.796 ± 0.033 (seeds) | 3 | 1.38 ± 0.09 | 57.7/3.3/0.0 | 0.26 ± 0.12 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
+| EV_SmartCheapest | 2.806 ± 2.190 (days) | 1 | 1.41 | 58/1/2 | 0.00 | 9.9 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC+PPO (Layer B) | 2.825 ± 0.043 (seeds) | 3 | 1.46 ± 0.11 | 57.3/3.7/0.0 | 0.89 ± 0.02 | 10.6 | 0.44 | 2026-11-27 | e94295d+dirty |
+| EV_PVFirst | 2.888 ± 2.547 (days) | 1 | 1.62 | 60/1/0 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| EV_SmartPV | 3.064 ± 2.485 (days) | 1 | 2.08 | 60/1/0 | 0.00 | 21.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B) | 3.094 ± 3.444 (days) | 1 | 2.16 | 56/5/0 | 1.08 | 10.2 | 0.65 | 2026-11-27 | e94295d+dirty |
+| DQN 500k (Layer B) | 3.303 ± 0.061 (seeds) | 3 | 2.70 ± 0.16 | 53.7/7.3/0.0 | 0.33 ± 0.15 | 10.3 | 0.71 | 2026-11-27 | e94295d+dirty |
+| EV_Immediate | 4.332 ± 2.471 (days) | 1 | 5.39 | 0/0/61 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| Idle (EV_Immediate, no battery) | 5.406 ± 2.178 (days) | 1 | 8.20 | 8/53/0 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
 
 _Tariff netzebw_2026_v2: 64 strategy/split results of earlier tariff versions (netzebw_2026_v1, secondary-source §14a windows) are hidden; they remain in runs.jsonl._
 <!-- LEADERBOARD:END -->
