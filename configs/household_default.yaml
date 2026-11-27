@@ -92,3 +92,28 @@ heat_pump:
 episode_hours: 24
 gamma: 0.99
 seed: 42
+
+# DQN (Stable-Baselines3) for the course comparison against PPO; used for Layer A and (via base:) Layer B.
+# One sensible config, no hyperparameter search. SB3 counts train_freq in vector steps (n_envs transitions each);
+# learning_starts and target_update_interval count total env steps.
+dqn:
+  policy: MlpPolicy
+  net_arch: [256, 256]
+  learning_rate: 0.0001
+  buffer_size: 200000
+  learning_starts: 10000
+  batch_size: 256
+  gamma: 0.99
+  train_freq: 4
+  gradient_steps: 1
+  target_update_interval: 2000
+  exploration_fraction: 0.3
+  exploration_initial_eps: 1.0
+  exploration_final_eps: 0.05
+  total_timesteps: 500000
+  n_envs: 4
+  vec_env: dummy                 # dummy | subproc (dummy was faster in the speed test: 3.0k vs 2.3k steps/s)
+  device: cpu
+  seeds: [0, 1, 2]               # trained one after the other, never in parallel
+  eval_every_steps: 20000        # same EvalCallback setup as PPO (30 fixed val days, deterministic)
+  n_val_days: 30
