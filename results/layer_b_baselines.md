@@ -1,17 +1,17 @@
 # Layer B baselines (v3: strongest rule)
 
-| Strategy | val91 €/day | val_unseen61 €/day | Opt. gap (vs EV_Immediate) | EV charged kWh/day (wallbox / stored) | Trip kWh/day | EV from PV kWh/day | EV in NT hours | EV shortfall kWh/day | Departures below target (val91) |
+| Strategy | val91 €/day | val_unseen61 €/day | Opt. gap (EV_SmartPV_dayplan = 1) | EV charged kWh/day (wallbox / stored) | Trip kWh/day | EV from PV kWh/day | EV in NT hours | EV shortfall kWh/day | Departures below target (val91) |
 |---|---|---|---|---|---|---|---|---|---|
-| Idle (EV_Immediate, no battery) | 5.224 ± 2.278 | 5.406 ± 2.178 | 1.57 | 20.1 / 18.1 | 6.7 | 0.09 | 0 % | 0.00 | 0 of 78 |
-| EV_Immediate | 4.109 ± 2.491 | 4.332 ± 2.471 | 1.00 | 20.1 / 18.1 | 6.7 | 0.08 | 0 % | 0.00 | 0 of 78 |
-| EV_PVFirst | 2.759 ± 2.527 | 2.888 ± 2.547 | 0.31 | 11.4 / 10.3 | 6.7 | 1.25 | 11 % | 0.00 | 0 of 78 |
-| EV_SmartCheapest | 2.652 ± 2.128 | 2.806 ± 2.190 | 0.25 | 10.2 / 9.1 | 6.7 | 0.00 | 6 % | 0.00 | 0 of 78 |
-| EV_SmartPV | 2.866 ± 2.426 | 3.064 ± 2.485 | 0.36 | 20.5 / 18.5 | 6.7 | 1.04 | 9 % | 0.00 | 0 of 78 |
-| EV_SmartPV_dayplan | 2.500 ± 2.385 | 2.651 ± 2.459 | 0.17 | 11.2 / 10.1 | 6.7 | 1.04 | 11 % | 0.00 | 0 of 78 |
+| Idle (EV_Immediate, no battery) | 5.224 ± 2.278 | 5.406 ± 2.178 | 9.08 | 20.1 / 18.1 | 6.7 | 0.09 | 0 % | 0.00 | 0 of 78 |
+| EV_Immediate | 4.109 ± 2.491 | 4.332 ± 2.471 | 5.77 | 20.1 / 18.1 | 6.7 | 0.08 | 0 % | 0.00 | 0 of 78 |
+| EV_PVFirst | 2.759 ± 2.527 | 2.888 ± 2.547 | 1.77 | 11.4 / 10.3 | 6.7 | 1.25 | 11 % | 0.00 | 0 of 78 |
+| EV_SmartCheapest | 2.652 ± 2.128 | 2.806 ± 2.190 | 1.45 | 10.2 / 9.1 | 6.7 | 0.00 | 6 % | 0.00 | 0 of 78 |
+| EV_SmartPV | 2.866 ± 2.426 | 3.064 ± 2.485 | 2.09 | 20.5 / 18.5 | 6.7 | 1.04 | 9 % | 0.00 | 0 of 78 |
+| EV_SmartPV_dayplan | 2.500 ± 2.385 | 2.651 ± 2.459 | 1.00 | 11.2 / 10.1 | 6.7 | 1.04 | 11 % | 0.00 | 0 of 78 |
 | LP optimum | 2.162 ± 2.240 | 2.268 ± 2.310 | 0.00 | 10.3 / 9.3 | 6.7 | 1.64 | 19 % | 0.00 | 0 of 78 |
-| LP_no_batt_grid | 2.193 ± 2.287 | 2.302 ± 2.358 | 0.02 | 10.4 / 9.4 | 6.7 | 1.56 | 20 % | 0.00 | 0 of 78 |
+| LP_no_batt_grid | 2.193 ± 2.287 | 2.302 ± 2.358 | 0.09 | 10.4 / 9.4 | 6.7 | 1.56 | 20 % | 0.00 | 0 of 78 |
 
-Layer B = battery + EV; battery SoC 0.5 at 00:00, EV SoC at 00:00 = clip(0.8 - yesterday's trip / 60 kWh, 0.1, 1) (0.8 if no trip yesterday); deterministic rules. Net cost = bill + wear + EV shortfall penalty - terminal values. Opt. gap = (strategy - LP) / (EV_Immediate - LP) on val91. ± = std over days. 'Trip' = energy the trips used.
+Layer B = battery + EV; battery SoC 0.5 at 00:00, EV SoC at 00:00 = clip(0.8 - yesterday's trip / 60 kWh, 0.1, 1) (0.8 if no trip yesterday); deterministic rules. Net cost = bill + wear + EV shortfall penalty - terminal values. Opt. gap = (strategy - LP) / (EV_SmartPV_dayplan - LP) on val91 (strongest rule = 1.00, LP = 0.00). ± = std over days. 'Trip' = energy the trips used.
 
 ## Headroom decomposition
 

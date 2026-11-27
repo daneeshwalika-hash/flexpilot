@@ -7,6 +7,6 @@
 | BC+PPO (30 ep) | 0.377 ± 0.012 | 0.410 ± 0.013 | 0.57 ± 0.07 | 67.0/4.3/19.7 | 0.31 ± 0.16 |
 | BC-only (150 ep) | 0.360 ± 1.424 | 0.392 ± 1.547 | 0.55 | 57/18/16 | 0.75 |
 | BC+PPO (150 ep) | 0.346 ± 0.005 | 0.375 ± 0.008 | 0.45 ± 0.04 | 60.7/12.7/17.7 | 0.72 ± 0.13 |
-| LP optimum | 0.283 ± 1.367 | 0.302 ± 1.480 | 0.00 | 72/0/19 | 0.77 |
+| LP optimum | 2.162 ± 2.240 | 2.268 ± 2.310 | 0.00 | 89/0/2 | 0.85 |
 
 Net cost = bill + wear - terminal value, start SoC 0.5, deterministic policies. val91 = all 91 val days; val_unseen61 = the 61 val days NOT used by the EvalCallback for checkpoint selection. ± is the std over seeds for multi-seed rows (PPO ent0, BC+PPO) and over days for single policies. Opt. gap = (strategy - LP) / (SelfConsumption - LP).
