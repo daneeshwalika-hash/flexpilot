@@ -12,6 +12,11 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
 |---|---|---|---|---|---|---|---|
 | LP optimum | 0.283 ± 1.367 (days) | 1 | 0.00 | 72/0/19 | 0.77 | 2026-11-27 | 35459f6+dirty |
+| Mode expert (LP -> modes) | 0.317 ± 1.377 (days) | 1 | 0.24 | 65/11/15 | 0.91 | 2026-11-27 | 9a66c64+dirty |
+| BC+PPO (150 ep) | 0.346 ± 0.005 (seeds) | 3 | 0.45 ± 0.04 | 60.7/12.7/17.7 | 0.72 ± 0.13 | 2026-11-27 | 9a66c64+dirty |
+| BC-only (150 ep) | 0.360 ± 1.424 (days) | 1 | 0.55 | 57/18/16 | 0.75 | 2026-11-27 | 9a66c64+dirty |
+| DQN 500k | 0.395 ± 0.024 (seeds) | 3 | 0.79 ± 0.17 | 49.3/27.3/14.3 | 0.26 ± 0.22 | 2026-11-27 | e94295d+dirty |
+| PPO 500k ent_coef=0 | 0.412 ± 0.008 (seeds) | 3 | 0.92 ± 0.06 | 17.7/8.7/64.7 | 0.00 ± 0.00 | 2026-11-27 | e94295d+dirty |
 | SelfConsumption | 0.423 ± 1.508 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | PriceThreshold | 0.779 ± 1.404 (days) | 1 | 3.53 | 8/57/26 | 3.42 | 2026-11-27 | 35459f6+dirty |
 | Idle (no battery) | 1.540 ± 1.117 (days) | 1 | 8.96 | 8/83/0 | 0.00 | 2026-11-27 | 35459f6+dirty |
@@ -21,6 +26,11 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
 |---|---|---|---|---|---|---|---|
 | LP optimum | 0.302 ± 1.480 (days) | 1 | 0.00 | 48/0/13 | 0.92 | 2026-11-27 | 35459f6+dirty |
+| Mode expert (LP -> modes) | 0.341 ± 1.492 (days) | 1 | 0.25 | 45/8/8 | 1.10 | 2026-11-27 | 9a66c64+dirty |
+| BC+PPO (150 ep) | 0.375 ± 0.008 (seeds) | 3 | 0.47 ± 0.05 | 41.0/8.3/11.7 | 0.85 ± 0.14 | 2026-11-27 | 9a66c64+dirty |
+| BC-only (150 ep) | 0.392 ± 1.547 (days) | 1 | 0.58 | 38/12/11 | 0.96 | 2026-11-27 | 9a66c64+dirty |
+| DQN 500k | 0.423 ± 0.029 (seeds) | 3 | 0.78 ± 0.19 | 34.0/17.7/9.3 | 0.36 ± 0.31 | 2026-11-27 | e94295d+dirty |
+| PPO 500k ent_coef=0 | 0.444 ± 0.010 (seeds) | 3 | 0.91 ± 0.07 | 13.3/6.0/41.7 | 0.00 ± 0.00 | 2026-11-27 | e94295d+dirty |
 | SelfConsumption | 0.458 ± 1.625 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | PriceThreshold | 0.770 ± 1.518 (days) | 1 | 3.00 | 7/35/19 | 3.32 | 2026-11-27 | 35459f6+dirty |
 | Idle (no battery) | 1.534 ± 1.169 (days) | 1 | 7.90 | 8/53/0 | 0.00 | 2026-11-27 | 35459f6+dirty |
@@ -31,11 +41,20 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 |---|---|---|---|---|---|---|---|---|---|
 | LP optimum | 2.162 ± 2.240 (days) | 1 | 0.00 | 91/0/0 | 0.85 | 10.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | LP_no_batt_grid | 2.193 ± 2.287 (days) | 1 | 0.02 | 91/0/0 | 0.00 | 10.4 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| Mode expert (LP -> modes)+Shield | 2.374 ± 2.295 (days) | 1 | 0.11 | 85/5/1 | 1.12 | 12.8 | 0.00 | 2026-11-27 | 9a66c64+dirty |
+| BC+PPO (Layer B)+Shield | 2.426 ± 0.012 (seeds) | 3 | 0.14 ± 0.01 | 86.3/4.7/0.0 | 0.70 ± 0.05 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
 | Mode expert (LP -> modes) | 2.459 ± 2.467 (days) | 1 | 0.15 | 85/5/1 | 1.12 | 11.4 | 0.21 | 2026-11-27 | 35459f6+dirty |
 | EV_SmartPV_dayplan | 2.500 ± 2.385 (days) | 1 | 0.17 | 90/0/1 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B)+Shield | 2.524 ± 2.334 (days) | 1 | 0.19 | 84/7/0 | 0.89 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
+| PPO 500k (Layer B)+Shield | 2.532 ± 0.020 (seeds) | 3 | 0.19 ± 0.01 | 85.0/6.0/0.0 | 0.00 ± 0.00 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
+| PPO 500k (Layer B) | 2.572 ± 0.036 (seeds) | 3 | 0.21 ± 0.02 | 86.0/5.0/0.0 | 0.00 ± 0.00 | 10.9 | 0.14 | 2026-11-27 | e94295d+dirty |
+| BC+PPO (Layer B) | 2.648 ± 0.016 (seeds) | 3 | 0.25 ± 0.01 | 84.7/6.3/0.0 | 0.74 ± 0.03 | 10.5 | 0.36 | 2026-11-27 | e94295d+dirty |
 | EV_SmartCheapest | 2.652 ± 2.128 (days) | 1 | 0.25 | 86/1/4 | 0.00 | 10.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| DQN 500k (Layer B)+Shield | 2.660 ± 0.031 (seeds) | 3 | 0.26 ± 0.02 | 80.0/11.0/0.0 | 0.27 ± 0.12 | 12.4 | 0.00 | 2026-11-27 | e94295d+dirty |
 | EV_PVFirst | 2.759 ± 2.527 (days) | 1 | 0.31 | 83/8/0 | 0.00 | 11.4 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | EV_SmartPV | 2.866 ± 2.426 (days) | 1 | 0.36 | 89/1/1 | 0.00 | 20.5 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B) | 2.914 ± 3.249 (days) | 1 | 0.39 | 80/11/0 | 0.93 | 10.3 | 0.55 | 2026-11-27 | e94295d+dirty |
+| DQN 500k (Layer B) | 3.119 ± 0.033 (seeds) | 3 | 0.49 ± 0.02 | 74.0/17.0/0.0 | 0.40 ± 0.12 | 10.3 | 0.65 | 2026-11-27 | e94295d+dirty |
 | EV_Immediate | 4.109 ± 2.491 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 20.1 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | Idle (EV_Immediate, no battery) | 5.224 ± 2.278 (days) | 1 | 1.57 | 8/83/0 | 0.00 | 20.1 | 0.00 | 2026-11-27 | 35459f6+dirty |
 
@@ -45,11 +64,20 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 |---|---|---|---|---|---|---|---|---|---|
 | LP optimum | 2.268 ± 2.310 (days) | 1 | 0.00 | 61/0/0 | 0.98 | 10.5 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | LP_no_batt_grid | 2.302 ± 2.358 (days) | 1 | 0.02 | 61/0/0 | 0.00 | 10.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| Mode expert (LP -> modes)+Shield | 2.483 ± 2.360 (days) | 1 | 0.10 | 60/0/1 | 1.25 | 12.9 | 0.00 | 2026-11-27 | 9a66c64+dirty |
+| BC+PPO (Layer B)+Shield | 2.529 ± 0.016 (seeds) | 3 | 0.13 ± 0.01 | 61.0/0.0/0.0 | 0.88 ± 0.04 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
 | Mode expert (LP -> modes) | 2.577 ± 2.531 (days) | 1 | 0.15 | 58/2/1 | 1.25 | 11.6 | 0.21 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B)+Shield | 2.638 ± 2.444 (days) | 1 | 0.18 | 60/1/0 | 1.02 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
 | EV_SmartPV_dayplan | 2.651 ± 2.459 (days) | 1 | 0.19 | 61/0/0 | 0.00 | 11.0 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| PPO 500k (Layer B)+Shield | 2.655 ± 0.031 (seeds) | 3 | 0.19 ± 0.01 | 60.0/1.0/0.0 | 0.00 ± 0.00 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
+| PPO 500k (Layer B) | 2.707 ± 0.019 (seeds) | 3 | 0.21 ± 0.01 | 59.3/1.7/0.0 | 0.00 ± 0.00 | 10.9 | 0.15 | 2026-11-27 | e94295d+dirty |
+| DQN 500k (Layer B)+Shield | 2.796 ± 0.033 (seeds) | 3 | 0.26 ± 0.02 | 57.7/3.3/0.0 | 0.26 ± 0.12 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
 | EV_SmartCheapest | 2.806 ± 2.190 (days) | 1 | 0.26 | 58/1/2 | 0.00 | 9.9 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC+PPO (Layer B) | 2.825 ± 0.043 (seeds) | 3 | 0.27 ± 0.02 | 57.3/3.7/0.0 | 0.89 ± 0.02 | 10.6 | 0.44 | 2026-11-27 | e94295d+dirty |
 | EV_PVFirst | 2.888 ± 2.547 (days) | 1 | 0.30 | 60/1/0 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | EV_SmartPV | 3.064 ± 2.485 (days) | 1 | 0.39 | 60/1/0 | 0.00 | 21.3 | 0.00 | 2026-11-27 | 35459f6+dirty |
+| BC-only (Layer B) | 3.094 ± 3.444 (days) | 1 | 0.40 | 56/5/0 | 1.08 | 10.2 | 0.65 | 2026-11-27 | e94295d+dirty |
+| DQN 500k (Layer B) | 3.303 ± 0.061 (seeds) | 3 | 0.50 ± 0.03 | 53.7/7.3/0.0 | 0.33 ± 0.15 | 10.3 | 0.71 | 2026-11-27 | e94295d+dirty |
 | EV_Immediate | 4.332 ± 2.471 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | Idle (EV_Immediate, no battery) | 5.406 ± 2.178 (days) | 1 | 1.52 | 8/53/0 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
 
@@ -58,8 +86,8 @@ _Tariff netzebw_2026_v2: 64 strategy/split results of earlier tariff versions (n
 
 ## Current best per layer
 
-- **Layer A (battery): CURRENT BEST = BC+PPO (150 ep)** - LP mode expert -> behaviour cloning 150 epochs (holdout acc 0.896) -> PPO 300k steps (lr 1e-4, clip 0.1, ent_coef 0), 3 seeds. val_unseen61 0.406 ± 0.014 €/day (SelfConsumption 0.492, LP 0.299), val91 0.370 ± 0.012, grid charging 0.55 kWh/day. Chosen by val_unseen; the margin over BC+PPO (30 ep) (0.410 ± 0.013) is within seed noise. Config configs/bc_ppo_e150.yaml, models results/models/bc_ppo_e150/. No further BC tuning planned.
-- **Layer B (battery + EV): CURRENT BEST — Layer B = BC+PPO+Shield** (the EV safety shield, `flexpilot.agents.shield`, forces FAST when the departure target would no longer be reachable; no retraining; val_unseen61 2.144 ± 0.039 €/day, 0 of 54 departures missed, 0.08 overrides/day, cost of safety +0.010 €/day vs unshielded 2.134; best rule 2.275). Underlying agent: **BC+PPO (Layer B)** - LP mode expert (15 actions) -> BC (150 epochs, joint holdout acc 0.841) -> PPO 300k (lr 1e-4, clip 0.1, ent_coef 0), 3 seeds: val_unseen61 2.134 ± 0.052 €/day (best rule 2.275, plain PPO 2.259 ± 0.045, LP 1.886), val91 2.010 ± 0.035; 36 % of the rule-to-LP gap; EV shortfall 0.09 kWh/day (about 9 % of departures below target), battery grid charging 0.30 kWh/day (LP 1.09). Configs configs/bc_ppo_layer_b.yaml, models results/models/bc_ppo_layer_b/, table results/layer_b_rl.md. Baselines (design "consistent EV start v2", rules v3) (design "consistent EV start v2", rules v3). Baseline to beat = **EV_SmartPV_dayplan** (PV_ONLY at >= 1.4 kW surplus, else cheapest hours before the departure; val91 2.134, val_unseen61 2.275 €/day); EV_SmartPV as specified (evening plan) is worse (2.938) and EV_SmartCheapest ignored PV (2.459). LP upper bound 1.792 / 1.886. Headroom vs the best rule 0.343 / 0.389 €/day (125 / 142 €/year): battery arbitrage 0.055 / 0.060, EV / coordination 0.288 / 0.329. Gate (>= 0.10 €/day on val_unseen61) passed. Checks: energy balance exact; SoC rise <= one FAST hour for the price-aware strategies. Config configs/household_layer_b.yaml, `scripts/evaluate_layer_b.py`.
+- **Layer A (battery): CURRENT BEST = BC+PPO (150 ep)** on tariff netzebw_2026_v2 (official Netze BW 2026: NT 10-14, ST rest, HT 17-22, all quarters) - LP mode expert -> behaviour cloning 150 epochs -> PPO 300k steps (lr 1e-4, clip 0.1, ent_coef 0), 3 seeds, retrained on v2. val_unseen61 0.375 ± 0.008 €/day (SelfConsumption 0.458, LP 0.302, gap 0.47), val91 0.346 ± 0.005, grid charging 0.85 kWh/day (83 % of it in NT 10-14). Then DQN 500k 0.423 ± 0.029, plain PPO 0.444 ± 0.010. Config configs/bc_ppo_e150.yaml, models results/models/bc_ppo_e150/. v1 numbers are hidden but kept in runs.jsonl.
+- **Layer B (battery + EV): CURRENT BEST = BC+PPO (Layer B)+Shield** on tariff v2 - val_unseen61 2.529 ± 0.016 €/day (best rule EV_SmartPV_dayplan 2.651, LP 2.268; 0.68 of the rule-to-LP headroom remains, i.e. 32 % closed), 0 of 54 departures missed; val91 2.426 ± 0.012. Unshielded BC+PPO is 2.825 ± 0.043 with about 9.7 of 54 departures missed, so the shield saves 0.297 €/day (cost of safety is NEGATIVE: a missed departure costs 0.79 €/kWh). Expert: LP -> modes, rolled out WITH the shield (executed actions stored in the dataset); gate +0.167 €/day vs EV_SmartPV_dayplan (threshold 0.10 unchanged), the unshielded expert (+0.073) failed. PPO 500k+Shield 2.655, DQN 500k+Shield 2.796. Headroom vs best rule 0.383 €/day (battery 0.034, EV/coordination 0.348). Configs configs/bc_ppo_layer_b.yaml (dataset.shielded_expert: true), models results/models/bc_ppo_layer_b/, tables results/layer_b_rl.md, results/layer_b_shield.md.
 - Layer C (+ heat pump): not started.
 
 ## Open hypotheses
