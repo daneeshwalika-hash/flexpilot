@@ -17,6 +17,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | BC+PPO (30 ep) | 0.377 ± 0.012 (seeds) | 3 | 0.57 ± 0.07 | 67.0/4.3/19.7 | 0.31 ± 0.16 | 2026-11-26 | 40f10b8+dirty |
 | BC-only (150 ep) | 0.403 ± 1.426 (days) | 1 | 0.71 | 54/24/13 | 0.69 | 2026-11-26 | 319dcc0+dirty |
 | BC-only (30 ep) | 0.405 ± 1.457 (days) | 1 | 0.72 | 67/8/16 | 0.44 | 2026-11-26 | 40f10b8+dirty |
+| DQN 500k | 0.428 ± 0.003 (seeds) | 3 | 0.86 ± 0.02 | 46.0/36.0/9.0 | 0.14 ± 0.24 | 2026-11-27 | 5fc279b+dirty |
 | PPO 500k ent_coef=0.01 | 0.449 ± 0.011 (seeds) | 3 | 0.97 ± 0.06 | 18.3/28.0/44.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0 | 0.450 ± 0.009 (seeds) | 3 | 0.98 ± 0.05 | 16.0/28.3/46.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | SelfConsumption | 0.454 ± 1.546 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 2026-11-26 | 40f10b8+dirty |
@@ -35,6 +36,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | BC+PPO (30 ep) | 0.410 ± 0.013 (seeds) | 3 | 0.57 ± 0.07 | 46.0/3.3/11.7 | 0.36 ± 0.19 | 2026-11-26 | 40f10b8+dirty |
 | BC-only (30 ep) | 0.438 ± 1.580 (days) | 1 | 0.72 | 47/5/9 | 0.49 | 2026-11-26 | 40f10b8+dirty |
 | BC-only (150 ep) | 0.438 ± 1.555 (days) | 1 | 0.72 | 37/17/7 | 0.85 | 2026-11-26 | 319dcc0+dirty |
+| DQN 500k | 0.463 ± 0.007 (seeds) | 3 | 0.85 ± 0.04 | 31.7/23.7/5.7 | 0.14 ± 0.24 | 2026-11-27 | 5fc279b+dirty |
 | PPO 500k ent_coef=0.01 | 0.487 ± 0.011 (seeds) | 3 | 0.98 ± 0.06 | 12.3/19.0/29.7 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | PPO 500k ent_coef=0 | 0.489 ± 0.008 (seeds) | 3 | 0.99 ± 0.04 | 10.7/19.3/31.0 | 0.00 ± 0.00 | 2026-11-26 | 40f10b8+dirty |
 | SelfConsumption | 0.492 ± 1.669 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 2026-11-26 | 40f10b8+dirty |
@@ -59,7 +61,9 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | BC-only (Layer B)+Shield | 2.173 ± 2.409 (days) | 1 | 0.15 | 85/6/0 | 0.84 | 12.3 | 0.00 | 2026-11-26 | 53894b8+dirty |
 | BC-only (Layer B) | 2.240 ± 2.582 (days) | 1 | 0.17 | 84/7/0 | 0.89 | 10.3 | 0.30 | 2026-11-26 | 8364d2f+dirty |
 | EV_SmartCheapest | 2.311 ± 2.154 (days) | 1 | 0.20 | 86/1/4 | 0.00 | 10.2 | 0.00 | 2026-11-26 | af7d610+dirty |
+| DQN 500k (Layer B)+Shield | 2.343 ± 0.076 (seeds) | 3 | 0.21 ± 0.03 | 87.7/3.3/0.0 | 0.14 ± 0.23 | 16.9 | 0.00 | 2026-11-27 | 5fc279b+dirty |
 | EV_SmartPV | 2.738 ± 2.503 (days) | 1 | 0.36 | 89/1/1 | 0.00 | 20.9 | 0.00 | 2026-11-26 | a7025df+dirty |
+| DQN 500k (Layer B) | 2.776 ± 0.080 (seeds) | 3 | 0.38 ± 0.03 | 81.3/9.7/0.0 | 0.15 ± 0.24 | 15.8 | 0.61 | 2026-11-27 | 5fc279b+dirty |
 | EV_PVFirst | 3.063 ± 2.772 (days) | 1 | 0.49 | 81/10/0 | 0.00 | 11.4 | 0.00 | 2026-11-26 | af7d610+dirty |
 | EV_Immediate | 4.402 ± 2.676 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 20.1 | 0.00 | 2026-11-26 | af7d610+dirty |
 | Idle (EV_Immediate, no battery) | 5.514 ± 2.462 (days) | 1 | 1.43 | 8/83/0 | 0.00 | 20.1 | 0.00 | 2026-11-26 | af7d610+dirty |
@@ -80,7 +84,9 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | EV_SmartPV_dayplan | 2.275 ± 2.560 (days) | 1 | 0.14 | 61/0/0 | 0.00 | 11.0 | 0.00 | 2026-11-26 | a7025df+dirty |
 | BC-only (Layer B) | 2.305 ± 2.607 (days) | 1 | 0.15 | 58/3/0 | 1.00 | 10.6 | 0.26 | 2026-11-26 | 8364d2f+dirty |
 | EV_SmartCheapest | 2.459 ± 2.249 (days) | 1 | 0.21 | 58/1/2 | 0.00 | 9.9 | 0.00 | 2026-11-26 | af7d610+dirty |
+| DQN 500k (Layer B)+Shield | 2.495 ± 0.098 (seeds) | 3 | 0.22 ± 0.04 | 58.0/3.0/0.0 | 0.13 ± 0.21 | 17.3 | 0.00 | 2026-11-27 | 5fc279b+dirty |
 | EV_SmartPV | 2.938 ± 2.610 (days) | 1 | 0.38 | 60/1/0 | 0.00 | 21.6 | 0.00 | 2026-11-26 | a7025df+dirty |
+| DQN 500k (Layer B) | 2.982 ± 0.113 (seeds) | 3 | 0.39 ± 0.04 | 54.3/6.7/0.0 | 0.14 ± 0.22 | 16.2 | 0.68 | 2026-11-27 | 5fc279b+dirty |
 | EV_PVFirst | 3.173 ± 2.797 (days) | 1 | 0.46 | 58/3/0 | 0.00 | 11.2 | 0.00 | 2026-11-26 | af7d610+dirty |
 | EV_Immediate | 4.662 ± 2.643 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 20.7 | 0.00 | 2026-11-26 | af7d610+dirty |
 | Idle (EV_Immediate, no battery) | 5.733 ± 2.356 (days) | 1 | 1.39 | 8/53/0 | 0.00 | 20.7 | 0.00 | 2026-11-26 | af7d610+dirty |

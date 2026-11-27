@@ -51,6 +51,7 @@ RULES for Claude Code:
 - c) Always run inside the Ubuntu terminal in WSL, never via `wsl.exe` from Windows; scratch files go to `/tmp`,
   not to Windows paths.
 - d) Never edit Claude Docs / project documents outside the repo without asking the user first.
+- e) Never use `pgrep -f` with a pattern that appears in your own command line; use the `[x]yz` trick or a saved PID.
 
 ## Project brain
 Persistent memory in `brain/` (committed): `runs.jsonl` (every evaluated run), `BRAIN.md` (leaderboard,
