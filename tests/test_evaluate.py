@@ -9,7 +9,7 @@ from flexpilot.baselines.rules import SelfConsumptionPolicy
 from flexpilot.config import HouseholdConfig, load_config
 from flexpilot.data.splits import load_hourly
 from flexpilot.env import FlexHomeEnv
-from flexpilot.eval.evaluate import evaluate, evaluate_with_hours, grid_charge_stats
+from flexpilot.eval.evaluate import evaluate, evaluate_with_hours, grid_charge_by_hour, grid_charge_stats
 
 
 @pytest.fixture(scope="module")
@@ -55,3 +55,33 @@ def test_evaluate_with_hours_matches_evaluate(cfg: HouseholdConfig) -> None:
     stats = grid_charge_stats(hourly, cfg)
     assert stats["grid_charge_kwh_day"] == 0.0  # self-consumption never charges from the grid
     assert stats["hours_NT"] + stats["hours_ST"] + stats["hours_HT"] == len(hourly)
+
+
+def test_grid_charge_by_hour_sums_to_the_table_number(cfg: HouseholdConfig) -> None:
+    """The histogram and the tables use one definition: the hourly profile sums to grid_charge_kwh_day."""
+    hourly = pd.DataFrame({"date": ["2025-01-10"] * 3 + ["2025-01-11"] * 3, "hour": [1, 12, 23, 1, 12, 23],
+                           "pv_kw": [0.0, 3.0, 0.0, 0.0, 0.0, 0.0], "load_kw": [0.5, 1.0, 0.5, 0.5, 0.5, 0.5],
+                           "battery_grid_kwh": [2.0, 4.0, 0.0, 2.0, 0.0, -1.0]})  # fmt: skip
+    by_hour = grid_charge_by_hour(hourly)
+    assert by_hour.shape == (24,)
+    assert by_hour.sum() == pytest.approx(grid_charge_stats(hourly, cfg)["grid_charge_kwh_day"])
+    assert by_hour[1] == pytest.approx(2.0) and by_hour[12] == pytest.approx(1.0)  # 4 kWh charge, 2 kWh PV surplus, 1 day of 2
+
+
+@pytest.mark.parametrize("layer", ["A", "B"])
+def test_strongest_rule_has_gap_one_and_lp_zero(layer: str) -> None:
+    """gap = (agent - LP) / (strongest rule - LP): SelfConsumption (A) / EV_SmartPV_dayplan (B) = 1.0, LP = 0.0."""
+    from flexpilot.baselines.ev_rules import EVSmartPVDayPlanPolicy
+    from flexpilot.baselines.lp_optimum import LPOptimumPolicy
+    from flexpilot.brain import STRONGEST_RULE
+    from flexpilot.config import DEFAULT_CONFIG_PATH
+    from flexpilot.eval.evaluate import LP_NAME, evaluate_strategy
+
+    cfg = load_config(DEFAULT_CONFIG_PATH.with_name("household_layer_b.yaml") if layer == "B" else DEFAULT_CONFIG_PATH)
+    env = FlexHomeEnv(data=load_hourly(sample=True), split="train", config=cfg)
+    rule_cls = EVSmartPVDayPlanPolicy if layer == "B" else SelfConsumptionPolicy
+    rule = evaluate_strategy(STRONGEST_RULE[layer], [rule_cls(cfg)], env, 0.5, script="test", record=False)
+    lp = evaluate_strategy(LP_NAME, [LPOptimumPolicy(cfg)], env, 0.5, script="test", record=False)
+    assert rule["train"]["metrics"]["opt_gap"] == pytest.approx(1.0, abs=1e-12)
+    assert lp["train"]["metrics"]["opt_gap"] == pytest.approx(0.0, abs=1e-12)
+    assert rule["train"]["metrics"]["reference"] == STRONGEST_RULE[layer]

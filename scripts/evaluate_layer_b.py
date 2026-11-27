@@ -3,7 +3,7 @@
 Usage: uv run python scripts/evaluate_layer_b.py
 Config configs/household_layer_b.yaml (battery + EV). Start state: battery SoC 0.5 (as in Layer A); EV SoC at 00:00 =
 clip(target - yesterday's trip energy / capacity, 0.1, 1) ("consistent EV start v2"). Reference for the gap and the
-better/worse/equal counts: EV_Immediate. Prints the baseline table, the headroom decomposition and sanity checks and saves
+better/worse/equal counts: EV_SmartPV_dayplan. Prints the baseline table, the headroom decomposition and sanity checks and saves
 results/layer_b_baselines.md. Asserts that the EV charges about as much energy as the trips use (±10 %).
 
 Headroom decomposition (the best rule = cheapest rule on val_unseen61 is the baseline to beat):
@@ -43,7 +43,7 @@ CHECKED = ("EV_PVFirst", "EV_SmartCheapest", "EV_SmartPV_dayplan", "LP optimum",
 
 
 def table(records: dict[str, dict[str, dict[str, Any]]], eta: float) -> str:
-    cols = ["Strategy", "val91 €/day", "val_unseen61 €/day", "Opt. gap (vs EV_Immediate)", "EV charged kWh/day (wallbox / stored)",
+    cols = ["Strategy", "val91 €/day", "val_unseen61 €/day", "Opt. gap (EV_SmartPV_dayplan = 1)", "EV charged kWh/day (wallbox / stored)",
             "Trip kWh/day", "EV from PV kWh/day", "EV in NT hours", "EV shortfall kWh/day", "Departures below target (val91)"]  # fmt: skip
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     for name, res in records.items():
@@ -131,7 +131,7 @@ def main() -> None:
                 f"(< {GATE_EUR_DAY} €/day): Layer B RL would have little to win.**\n\n")  # fmt: skip
     note = ("Layer B = battery + EV; battery SoC 0.5 at 00:00, EV SoC at 00:00 = clip(0.8 - yesterday's trip / 60 kWh, 0.1, 1) "
             "(0.8 if no trip yesterday); deterministic rules. Net cost = bill + wear + EV shortfall penalty - terminal values. "
-            "Opt. gap = (strategy - LP) / (EV_Immediate - LP) on val91. ± = std over days. 'Trip' = energy the trips used.")
+            "Opt. gap = (strategy - LP) / (EV_SmartPV_dayplan - LP) on val91 (strongest rule = 1.00, LP = 0.00). ± = std over days. 'Trip' = energy the trips used.")
     alarm = "".join(f"**SANITY CHECK FAILED: {f}**\n\n" for f in failures)
     text = (f"# Layer B baselines (v3: strongest rule)\n\n{alarm}{gate}{table(records, cfg.ev.charging_efficiency)}\n\n{note}\n\n"
             f"## Headroom decomposition\n\n{dec_text}\n\n## Sanity checks (val91)\n\n{sanity_text}\n")  # fmt: skip

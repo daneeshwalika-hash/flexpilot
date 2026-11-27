@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from flexpilot import brain
@@ -215,6 +216,27 @@ def evaluate_with_hours(
     return per_day, pd.concat(hists, ignore_index=True)
 
 
+def grid_battery_series(hourly: pd.DataFrame) -> pd.Series:
+    """Energy (kWh) per played hour that flows from the grid INTO the battery (PV surplus and house load excluded).
+
+    The single definition behind every "grid charging" number (tables, brain, histograms): ``energy_flows`` serves the house
+    from PV first, the PV surplus then fills the battery, only the rest of the charge energy comes from the grid.
+    """
+    return pd.Series(
+        [
+            energy_flows(p, ld, b)["grid_battery"]
+            for p, ld, b in zip(hourly["pv_kw"], hourly["load_kw"], hourly["battery_grid_kwh"], strict=True)
+        ],
+        index=hourly.index,
+    )
+
+
+def grid_charge_by_hour(hourly: pd.DataFrame) -> np.ndarray:
+    """kWh/day per hour of day (24 values) from grid into battery; sums to ``grid_charge_kwh_day`` of the same hours."""
+    by_hour = grid_battery_series(hourly).groupby(hourly["hour"]).sum().reindex(range(24), fill_value=0.0)
+    return by_hour.to_numpy() / hourly["date"].nunique()
+
+
 def grid_charge_stats(hourly: pd.DataFrame, cfg: HouseholdConfig) -> dict[str, float]:
     """Grid charging (Netzladung) of the battery, overall and per §14a window (NT / ST / HT).
 
@@ -226,13 +248,7 @@ def grid_charge_stats(hourly: pd.DataFrame, cfg: HouseholdConfig) -> dict[str, f
     Returns grid_charge_kwh_day (grid -> battery energy per day), grid_charge_share_all and
     grid_charge_share_<NT|ST|HT> (share of all hours of that window), and hours_<NT|ST|HT>.
     """
-    grid_kwh = pd.Series(
-        [
-            energy_flows(p, ld, b)["grid_battery"]
-            for p, ld, b in zip(hourly["pv_kw"], hourly["load_kw"], hourly["battery_grid_kwh"], strict=True)
-        ],
-        index=hourly.index,
-    )
+    grid_kwh = grid_battery_series(hourly)
     charged = grid_kwh > FLOW_EPS_KWH
     months = pd.to_datetime(hourly["date"]).dt.month.to_numpy()
     window = pd.Series(
@@ -295,22 +311,24 @@ def run_metrics(per_day: pd.DataFrame, hourly: pd.DataFrame, sc: pd.Series, lp_m
 SC_NAME, LP_NAME = "SelfConsumption", "LP optimum"
 
 
-EV_REFERENCE_NAME = "EV_Immediate"  # Layer B comparison strategy (dumb charging), the analogue of SelfConsumption
+# Strongest rule per layer: the optimality gap is (agent - LP) / (strongest rule - LP), so the rule has gap 1.00 and the LP 0.00.
+# (Records written before 2026-11-27 used EV_Immediate in Layer B; brain.regap rescales them from the stored costs.)
+EV_REFERENCE_NAME = "EV_SmartPV_dayplan"
 
 
 def reference_name(env: FlexHomeEnv) -> str:
-    """Strategy the optimality gap and the better/worse/equal counts refer to: SelfConsumption (A), EV_Immediate (B)."""
+    """Strategy the optimality gap and the better/worse/equal counts refer to: SelfConsumption (A), EV_SmartPV_dayplan (B)."""
     return EV_REFERENCE_NAME if env.ev_enabled else SC_NAME
 
 
 def _references(env: FlexHomeEnv, start_soc: float) -> dict[str, tuple[pd.DataFrame, pd.DataFrame]]:
     """Reference strategy and LP per-day / hourly results on all days of ``env`` (cached on the env)."""
-    from flexpilot.baselines.ev_rules import EVImmediatePolicy  # local: the rules import the env package
+    from flexpilot.baselines.ev_rules import EVSmartPVDayPlanPolicy  # local: the rules import the env package
     from flexpilot.baselines.rules import SelfConsumptionPolicy
 
     cache: dict[Any, Any] = env.__dict__.setdefault("_brain_refs", {})
     if start_soc not in cache:
-        ref = EVImmediatePolicy(env.cfg) if env.ev_enabled else SelfConsumptionPolicy(env.cfg)
+        ref = EVSmartPVDayPlanPolicy(env.cfg) if env.ev_enabled else SelfConsumptionPolicy(env.cfg)
         cache[start_soc] = {
             reference_name(env): evaluate_with_hours(ref, env, start_soc, final=True),
             LP_NAME: evaluate_with_hours(LPOptimumPolicy(env.cfg), env, start_soc, final=True),

@@ -97,3 +97,22 @@ def test_records_carry_tariff_version_and_old_tariff_is_hidden(tmp_path: Path) -
     assert [r["strategy"] for r in brain.best_runs("val", runs)] == ["new"]
     assert len(brain.load_runs(runs)) == 2  # append-only, nothing deleted
     assert "netzebw_2026_v1" in brain.leaderboard_text(runs)  # the hidden count is announced
+
+
+def test_regap_rescales_old_layer_b_gaps_from_stored_costs() -> None:
+    """Layer B records with the EV_Immediate gap are rescaled to (agent - LP) / (EV_SmartPV_dayplan - LP) on copies."""
+    from flexpilot.brain import optimality_gap, regap
+
+    def rec(cost: float, ref: str, seeds: list[float] | None = None) -> dict:
+        rows = [{"seed": i, "cost_eur_day": c, "opt_gap": 9.9} for i, c in enumerate(seeds or [cost])]
+        return {"metrics": {"cost_eur_day_mean": cost, "opt_gap": 9.9, "reference": ref, **({"opt_gap_std": 9.9} if seeds else {})},
+                "per_seed": rows}  # fmt: skip
+
+    best = {"LP optimum": rec(2.0, "EV_Immediate"), "EV_SmartPV_dayplan": rec(3.0, "EV_Immediate"),
+            "agent": rec(2.5, "EV_Immediate", [2.4, 2.6])}  # fmt: skip
+    out = regap(best, "B")
+    assert out["LP optimum"]["metrics"]["opt_gap"] == 0.0 and out["EV_SmartPV_dayplan"]["metrics"]["opt_gap"] == 1.0
+    assert out["agent"]["metrics"]["opt_gap"] == pytest.approx(0.5) == optimality_gap(2.5, 2.0, 3.0)
+    assert out["agent"]["metrics"]["opt_gap_std"] == pytest.approx(0.141421356, rel=1e-6)  # std of 0.4 / 0.6
+    assert out["agent"]["metrics"]["counts_reference"] == "EV_Immediate"
+    assert best["agent"]["metrics"]["opt_gap"] == 9.9  # the input is untouched

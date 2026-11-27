@@ -25,7 +25,7 @@ def pick(layer: str, split: str, tariff: str) -> dict[str, dict[str, Any]]:
         cur = best.get(r["strategy"])
         if cur is None or r["metrics"]["cost_eur_day_mean"] < cur["metrics"]["cost_eur_day_mean"]:
             best[r["strategy"]] = r
-    return best
+    return brain.regap(best, layer)
 
 
 def cell(r: dict[str, Any] | None, key: str, fmt: str = ".3f") -> str:
@@ -53,7 +53,7 @@ def table(layer: str, split: str) -> str:
             row += [cell(b, "ev_departures_below_target", ".1f"), cell(b, "ev_shortfall_kwh_day", ".2f")]
         rows.append("| " + " | ".join(row) + " |")
     title = "Layer A (battery)" if layer == "A" else "Layer B (battery + EV)"
-    head = f"**{title}, {split}** (v1 = old §14a windows, v2 = Netze BW 2026; gaps relative to each tariff's own reference)"
+    head = f"**{title}, {split}** (v1 = old §14a windows, v2 = Netze BW 2026; gap = (agent - LP) / (strongest rule - LP) per tariff: SelfConsumption (A), EV_SmartPV_dayplan (B) = 1.00)"
     return "\n".join([head, "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols), *rows, ""])
 
 

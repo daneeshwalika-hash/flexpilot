@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import statistics
 import subprocess
 import uuid
 from pathlib import Path
@@ -142,7 +143,43 @@ def best_runs(split: str, path: Path = RUNS_PATH, layer: str = "A") -> list[dict
         cur = best.get(r["strategy"])
         if cur is None or r["metrics"]["cost_eur_day_mean"] < cur["metrics"]["cost_eur_day_mean"]:
             best[r["strategy"]] = r
-    return sorted(best.values(), key=lambda r: r["metrics"]["cost_eur_day_mean"])
+    return sorted(regap(best, layer).values(), key=lambda r: r["metrics"]["cost_eur_day_mean"])
+
+
+STRONGEST_RULE = {"A": "SelfConsumption", "B": "EV_SmartPV_dayplan"}  # optimality gap 1.00 by definition
+LP_STRATEGY = "LP optimum"
+
+
+def optimality_gap(cost: float, lp_cost: float, rule_cost: float) -> float:
+    """(agent - LP) / (strongest rule - LP): the LP has gap 0.0, the strongest rule exactly 1.0."""
+    return (cost - lp_cost) / (rule_cost - lp_cost)
+
+
+def regap(best: dict[str, dict[str, Any]], layer: str) -> dict[str, dict[str, Any]]:
+    """Rescale records whose gap refers to another reference (Layer B before 2026-11-27: EV_Immediate).
+
+    Works on copies, from the stored costs only (runs.jsonl is never changed): gap = optimality_gap(cost, LP, strongest rule)
+    of the same split; per-seed gaps and ``opt_gap_std`` follow. The paired better/worse/equal counts cannot be rescaled
+    (they need the daily costs); they keep their stored reference, named in ``metrics["counts_reference"]``.
+    """
+    rule, lp = best.get(STRONGEST_RULE[layer]), best.get(LP_STRATEGY)
+    if rule is None or lp is None:
+        return best
+    out: dict[str, dict[str, Any]] = {}
+    for name, r in best.items():
+        m = r["metrics"]
+        stored = m.get("reference", STRONGEST_RULE[layer])
+        if stored == STRONGEST_RULE[layer]:
+            out[name] = r
+            continue
+        lp_c, rule_c = lp["metrics"]["cost_eur_day_mean"], rule["metrics"]["cost_eur_day_mean"]
+        rows = [{**row, "opt_gap": optimality_gap(row["cost_eur_day"], lp_c, rule_c)} for row in r["per_seed"]]
+        m2 = {**m, "opt_gap": optimality_gap(m["cost_eur_day_mean"], lp_c, rule_c), "reference": STRONGEST_RULE[layer],
+              "counts_reference": stored}  # fmt: skip
+        if "opt_gap_std" in m:
+            m2["opt_gap_std"] = statistics.stdev(row["opt_gap"] for row in rows)
+        out[name] = {**r, "metrics": m2, "per_seed": rows}
+    return out
 
 
 def _row(r: dict[str, Any]) -> str:
@@ -174,8 +211,10 @@ def leaderboard_text(path: Path = RUNS_PATH) -> str:
             runs = best_runs(split, path, layer)
             if not runs:
                 continue
-            ref = "EV_Immediate" if layer == "B" else "SC"
-            head = "| Strategy | Net cost €/day | Seeds | Opt. gap | Better/worse/equal vs " + ref + " | Grid kWh/day |"
+            ref = "EV_Immediate (older records) / EV_SmartPV_dayplan" if layer == "B" else "SC"
+            head = f"| Strategy | Net cost €/day | Seeds | Opt. gap (SC=1) | Better/worse/equal vs {ref} | Grid kWh/day |"
+            if layer == "B":
+                head = head.replace("(SC=1)", "(EV_SmartPV_dayplan=1)")
             head += " EV kWh/day | EV shortfall kWh/day | Date | Commit |" if layer == "B" else " Date | Commit |"
             rows = [(_row_b if layer == "B" else _row)(r) for r in runs]
             parts += [f"**{layer_title} - {title}** - best run per strategy (€/day net cost; ± over seeds if several "
