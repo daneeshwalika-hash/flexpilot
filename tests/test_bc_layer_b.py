@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import gymnasium as gym
 import numpy as np
 import pandas as pd
@@ -99,3 +101,14 @@ def test_layer_b_dataset_and_bc_on_multidiscrete(
     log = pretrain(model, dataset_b, lr=1e-2, batch_size=32, max_epochs=40, holdout_frac=0.2, patience=40, seed=0)
     assert log[-1].train_loss < log[0].train_loss  # BC loss (sum of the two cross-entropies) decreases
     assert policy_accuracy(model, dataset_b) > 0.5  # predicts the expert (battery AND EV mode) on > 50 %
+
+
+def test_shielded_expert_dataset_stores_the_executed_action(sample: pd.DataFrame, cfg_b: HouseholdConfig) -> None:
+    """With a huge shield margin the shield forces FAST whenever a departure is ahead: the dataset must contain the forced action."""
+    strict = dataclasses.replace(cfg_b, ev=dataclasses.replace(cfg_b.ev, shield_margin_kwh=100.0))
+    plain = build_dataset(FlexHomeEnv(data=sample, split="train", config=strict), 3, 0.99, 0)
+    shielded_data = build_dataset(FlexHomeEnv(data=sample, split="train", config=strict), 3, 0.99, 0, shielded_expert=True)
+    assert plain["action"].shape == shielded_data["action"].shape and shielded_data["action"].shape[1] == 2
+    fast = int(EVMode.FAST)
+    assert (shielded_data["action"][:, 1] == fast).sum() > (plain["action"][:, 1] == fast).sum()
+    assert np.array_equal(plain["action"][:, 0] >= 0, shielded_data["action"][:, 0] >= 0)  # battery column still valid modes

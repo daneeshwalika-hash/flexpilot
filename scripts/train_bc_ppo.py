@@ -35,6 +35,7 @@ from flexpilot.agents.bc import (
     save_dataset,
 )
 from flexpilot.agents.mlflow_utils import setup_mlflow
+from flexpilot.agents.shield import shielded
 from flexpilot.agents.train_ppo import ENV_ID, train_ppo
 from flexpilot.baselines.ev_rules import EV_RULES
 from flexpilot.baselines.rules import SelfConsumptionPolicy
@@ -67,26 +68,39 @@ def describe(name: str, res: dict[str, dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
-def gate_passes_b(cfg: HouseholdConfig, env: FlexHomeEnv, soc: float, config_path: Path) -> bool:
-    """Layer B gate: the mode expert is >= GATE_EUR_DAY_B better than the best rule on val_unseen61 (also recorded)."""
+def gate_passes_b(cfg: HouseholdConfig, env: FlexHomeEnv, soc: float, config_path: Path, record: bool = True) -> bool:
+    """Layer B gate: the SHIELDED mode expert is >= GATE_EUR_DAY_B better than the best rule on val_unseen61.
+
+    Deployable vs deployable: every Layer B agent runs behind the EVSafetyShield and the best rule misses no departure. The
+    unshielded expert is evaluated and recorded too (so the effect of the shield is visible) but does not decide the gate.
+    The threshold is unchanged since the original design (decision of 2026-11-27 after the tariff v2 re-run).
+    """
     kw: dict[str, Any] = {"script": SCRIPT, "record": False}
     rules = {n: evaluate_strategy(n, [c(cfg)], env, soc, **kw)["val_unseen"]["metrics"]["cost_eur_day_mean"]
              for n, c in EV_RULES.items()}  # fmt: skip
     best = min(rules, key=lambda n: rules[n])
-    expert = evaluate_strategy(EXPERT, [ModeExpertPolicy(cfg)], env, soc, script=SCRIPT, config_path=config_path,
-                               note="Layer B mode expert (gate)")  # fmt: skip
+    plain = evaluate_strategy(EXPERT, [ModeExpertPolicy(cfg)], env, soc, script=SCRIPT, config_path=config_path,
+                              note="Layer B mode expert, unshielded (information only)", record=record)  # fmt: skip
+    expert = evaluate_strategy(f"{EXPERT}+Shield", [shielded(ModeExpertPolicy(cfg), cfg)], env, soc, script=SCRIPT,
+                               config_path=config_path, note="Layer B mode expert behind the EV shield (gate)", record=record)  # fmt: skip
+    for label, res in (("unshielded", plain), ("shielded", expert)):
+        m = res["val_unseen"]["metrics"]
+        print(f"  mode expert {label}: val91 {res['val']['metrics']['cost_eur_day_mean']:.3f} / val_unseen61 "
+              f"{m['cost_eur_day_mean']:.3f} €/day, departures below target {m.get('ev_departures_below_target', 0):.0f} "
+              f"of {m.get('ev_departures', 0):.0f}")  # fmt: skip
     cost = expert["val_unseen"]["metrics"]["cost_eur_day_mean"]
     gain = rules[best] - cost
-    print(f"GATE (Layer B): mode expert {expert['val']['metrics']['cost_eur_day_mean']:.3f} (val91) / {cost:.3f} "
+    print(f"GATE (Layer B, shielded expert): {expert['val']['metrics']['cost_eur_day_mean']:.3f} (val91) / {cost:.3f} "
           f"(val_unseen61) vs best rule {best} {rules[best]:.3f}: {gain:+.3f} better on val_unseen61 "
           f"(need >= {GATE_EUR_DAY_B}) -> {'PASS' if gain >= GATE_EUR_DAY_B else 'FAIL'}")  # fmt: skip
     return gain >= GATE_EUR_DAY_B
 
 
-def gate_passes(cfg: HouseholdConfig, env: FlexHomeEnv, soc: float) -> bool:
-    """Part A gate: the mode expert is >= GATE_EUR_DAY better than SelfConsumption on val."""
+def gate_passes(cfg: HouseholdConfig, env: FlexHomeEnv, soc: float, record: bool = True) -> bool:
+    """Part A gate: the mode expert is >= GATE_EUR_DAY better than SelfConsumption on val (the expert is recorded)."""
     kw = {"script": SCRIPT, "record": False}
-    expert = evaluate_strategy(EXPERT, [ModeExpertPolicy(cfg)], env, soc, **kw)["val"]["metrics"]
+    expert = evaluate_strategy(EXPERT, [ModeExpertPolicy(cfg)], env, soc, script=SCRIPT, record=record,
+                               note="Layer A mode expert (gate)")["val"]["metrics"]  # fmt: skip
     sc = evaluate_strategy(SC_NAME, [SelfConsumptionPolicy(cfg)], env, soc, **kw)["val"]["metrics"]
     gain = sc["cost_eur_day_mean"] - expert["cost_eur_day_mean"]
     print(f"GATE: mode expert {expert['cost_eur_day_mean']:.3f} vs SC {sc['cost_eur_day_mean']:.3f} €/day: "
@@ -100,10 +114,10 @@ def make_bc_model(cfg: HouseholdConfig, seed: int) -> PPO:
     return PPO("MlpPolicy", env, seed=seed, device="cpu")
 
 
-def run_gate(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> bool:
+def run_gate(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace, record: bool = True) -> bool:
     if cfg.ev.enabled:
-        return gate_passes_b(cfg, env, y["val_start_soc"], args.config)
-    return gate_passes(cfg, env, y["val_start_soc"])
+        return gate_passes_b(cfg, env, y["val_start_soc"], args.config, record)
+    return gate_passes(cfg, env, y["val_start_soc"], record)
 
 
 def stage_expert(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> None:
@@ -130,7 +144,7 @@ def stage_plain_ppo(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, a
 
 
 def stage_bc(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: argparse.Namespace) -> None:
-    if not run_gate(cfg, y, env, args):
+    if not run_gate(cfg, y, env, args, record=False):  # the expert was recorded by --stage expert
         sys.exit("Gate not passed; not continuing.")
     seed, d, b = int(y["seed"]), y["dataset"], y["bc"]
     path = PROJECT_ROOT / d["path"]
@@ -141,7 +155,7 @@ def stage_bc(cfg: HouseholdConfig, y: dict[str, Any], env: FlexHomeEnv, args: ar
     else:
         train_env = FlexHomeEnv(data=load_hourly(), split="train", config=cfg)
         print(f"Building dataset: {d['n_episodes']} train episodes ...", flush=True)
-        data = build_dataset(train_env, d["n_episodes"], model.gamma, seed,
+        data = build_dataset(train_env, d["n_episodes"], model.gamma, seed, shielded_expert=bool(d.get("shielded_expert", False)),
                              on_progress=lambda n: print(f"  {n} episodes", flush=True) if n % 250 == 0 else None)  # fmt: skip
         save_dataset(data, path)
         print(f"Saved {path}")

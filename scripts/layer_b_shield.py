@@ -1,6 +1,8 @@
 """Cost of safety: Layer B policies with and without the EV safety shield (val91 + val_unseen61).
 
-Usage: uv run python scripts/layer_b_shield.py
+Usage: uv run python scripts/layer_b_shield.py [--no-bc] [--no-dqn]
+--no-bc: leave out BC-only / BC+PPO (the BC branch was closed because the gate failed; stale models must not be evaluated).
+DQN (3 seeds, results/models/dqn_layer_b) is included unless --no-dqn.
 No retraining: the shield wraps the trained policies at evaluation time. Every shielded variant is recorded in the brain
 via ``evaluate_strategy`` (name suffix "+Shield", layer B). Gap and better/worse/equal use the best rule
 (cheapest rule on val_unseen61) as reference, paired per day; all columns after the cost columns are val_unseen61.
@@ -9,12 +11,14 @@ Cost of safety = shielded - unshielded mean net cost (positive = the shield cost
 
 from __future__ import annotations
 
+import argparse
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from flexpilot.agents.bc import ModeExpertPolicy
+from flexpilot.agents.dqn import DQNPolicy
 from flexpilot.agents.shield import shielded
 from flexpilot.baselines.ev_rules import EV_RULES
 from flexpilot.baselines.lp_optimum import LPOptimumPolicy
@@ -38,6 +42,10 @@ def pm(values: list[float], fmt: str = ".3f") -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--no-bc", action="store_true")
+    parser.add_argument("--no-dqn", action="store_true")
+    args = parser.parse_args()
     cfg = load_config(CONFIG)
     env = FlexHomeEnv(data=load_hourly(), split="val", config=cfg)
     unseen = {d.isoformat() for d in unseen_val_days(env)}
@@ -53,7 +61,12 @@ def main() -> None:
         "Mode expert (LP -> modes)": ([ModeExpertPolicy(cfg)], [None]),
         "BC-only (Layer B)": ([MODELS / "bc_ppo_layer_b" / "bc_only" / "best_model.zip"], [0]),
         "BC+PPO (Layer B)": ([MODELS / "bc_ppo_layer_b" / f"bc_ppo_seed{s}" / "best_model.zip" for s in SEEDS], list(SEEDS)),
+        "DQN 500k (Layer B)": ([DQNPolicy(MODELS / "dqn_layer_b" / f"dqn_layer_b_seed{s}" / "best_model.zip") for s in SEEDS], list(SEEDS)),
     }
+    if args.no_bc:
+        agents = {k: v for k, v in agents.items() if not k.startswith("BC")}
+    if args.no_dqn:
+        agents = {k: v for k, v in agents.items() if not k.startswith("DQN")}
     results: dict[str, Result] = {}
     for name, (policies, seeds) in agents.items():
         results[name] = run(policies)
@@ -73,10 +86,10 @@ def main() -> None:
             "Departures below target", "EV shortfall kWh/day", "Shield overrides/day",
             "Cost of safety €/day (val91 / val_unseen61)"]  # fmt: skip
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
-    order = [best, "PPO 500k (Layer B)", "PPO 500k (Layer B)+Shield", "Mode expert (LP -> modes)",
-             "Mode expert (LP -> modes)+Shield", "BC-only (Layer B)", "BC-only (Layer B)+Shield", "BC+PPO (Layer B)",
-             "BC+PPO (Layer B)+Shield", "LP"]  # fmt: skip
-    for name in order:
+    order = [best, "PPO 500k (Layer B)", "PPO 500k (Layer B)+Shield", "DQN 500k (Layer B)", "DQN 500k (Layer B)+Shield",
+             "Mode expert (LP -> modes)", "Mode expert (LP -> modes)+Shield", "BC-only (Layer B)", "BC-only (Layer B)+Shield",
+             "BC+PPO (Layer B)", "BC+PPO (Layer B)+Shield", "LP"]  # fmt: skip
+    for name in (n for n in order if n in results or n == best):
         runs = results[name]
         ms = [run_metrics(sub(d), sub(h), ref, lp_mean, cfg) for d, h in runs]
         multi = len(ms) > 1

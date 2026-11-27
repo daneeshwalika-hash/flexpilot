@@ -31,6 +31,7 @@ import numpy.typing as npt
 import torch
 from stable_baselines3 import PPO
 
+from flexpilot.agents.shield import EVSafetyShield
 from flexpilot.baselines.lp_optimum import solve_env_day
 from flexpilot.config import HouseholdConfig
 from flexpilot.env import FlexHomeEnv
@@ -129,14 +130,24 @@ def discounted_returns(rewards: npt.NDArray[np.float64], gamma: float) -> npt.ND
 
 
 def build_dataset(
-    env: FlexHomeEnv, n_episodes: int, gamma: float, seed: int, on_progress: Callable[[int], None] | None = None
+    env: FlexHomeEnv,
+    n_episodes: int,
+    gamma: float,
+    seed: int,
+    on_progress: Callable[[int], None] | None = None,
+    shielded_expert: bool = False,
 ) -> dict[str, npt.NDArray[Any]]:
     """Play ``n_episodes`` episodes with the mode expert from the env's normal reset (random day and start SoC).
+
+    ``shielded_expert`` (Layer B): the expert runs behind the ``EVSafetyShield`` and the dataset stores the action that was
+    actually executed (after the shield), so the student never clones a missed EV departure.
 
     Returns arrays ``obs`` (N, obs), ``action`` (N,), ``reward``, ``done``, ``mc_return`` (N,) and
     ``episode`` (N,), with N = 24 * n_episodes.
     """
-    policy = ModeExpertPolicy(env.cfg)
+    policy: Any = ModeExpertPolicy(env.cfg)
+    if shielded_expert:
+        policy = EVSafetyShield(policy, env.cfg)
     cols: dict[str, list[Any]] = {k: [] for k in ("obs", "action", "reward", "done", "mc_return", "episode")}
     obs, _ = env.reset(seed=seed)
     for ep in range(n_episodes):

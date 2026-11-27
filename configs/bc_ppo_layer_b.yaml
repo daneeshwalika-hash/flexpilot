@@ -5,6 +5,7 @@ label: "Layer B"
 household_config: configs/household_layer_b.yaml
 dataset:
   path: data/processed/bc_dataset_layer_b.npz   # git-ignored
+  shielded_expert: true   # demonstrations = actions executed behind the EVSafetyShield (no missed departures to clone)
 bc:
   model_dir: results/models/bc_ppo_layer_b/bc_only
 finetune:
