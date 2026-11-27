@@ -158,9 +158,7 @@ def main() -> None:
 
     print(f"Split {split}, {len(env.days)} days, start SoC 0.50; PPO = best_model.zip per run, mean ± std over seeds.")
     print("Opt. gap = (strategy − LP) / (SelfConsumption − LP). Grid-charge hours = hours with grid → battery > 0,")
-    print(
-        "as % of all hours of that §14a window (NT 01–05 h, HT 09–11 h + 17–20 h, ST otherwise; Q4 = Modul 3 active)."
-    )
+    print("as % of all hours of that §14a window (NT 10–14 h, HT 17–22 h, ST otherwise; Netze BW 2026, all quarters).")
     print(format_table(summary))
     print("\nPer run (net cost €/day):")
     ppo = runs.dropna(subset=["seed"])

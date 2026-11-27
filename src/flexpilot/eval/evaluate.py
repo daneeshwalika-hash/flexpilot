@@ -398,7 +398,8 @@ def evaluate_strategy(
                                    metrics=metrics, per_seed=rows, script=script, config_path=config_path,
                                    model_path=model_paths, mlflow_run_id=mlflow_run_id, note=note, final=final,
                                    path=runs_path, layer="B" if env.ev_enabled else "A",
-                                   design=brain.LAYER_DESIGN["B" if env.ev_enabled else "A"])  # fmt: skip
+                                   design=brain.LAYER_DESIGN["B" if env.ev_enabled else "A"],
+                                   tariff_version=env.cfg.tariff_version)  # fmt: skip
         out[label] = rec
     if record and runs_path == brain.RUNS_PATH:
         brain.render_leaderboard()

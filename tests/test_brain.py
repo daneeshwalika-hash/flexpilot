@@ -83,3 +83,17 @@ def test_superseded_layer_b_design_is_hidden(tmp_path: Path) -> None:
     assert [r["strategy"] for r in brain.best_runs("val", runs, "B")] == ["new"]
     assert len(brain.load_runs(runs)) == 2  # nothing deleted
     assert "Superseded" in brain.leaderboard_text(runs)
+
+
+def test_records_carry_tariff_version_and_old_tariff_is_hidden(tmp_path: Path) -> None:
+    runs = tmp_path / "runs.jsonl"
+    _record(runs, "new", 0.3)
+    assert brain.load_runs(runs)[0]["tariff_version"] == brain.current_tariff() == "netzebw_2026_v2"
+    # An old line (written before the field existed) stays in the file but counts as v1 and is hidden.
+    old = {**brain.load_runs(runs)[0], "strategy": "old", "run_id": "x"}
+    del old["tariff_version"]
+    with runs.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(old) + "\n")
+    assert [r["strategy"] for r in brain.best_runs("val", runs)] == ["new"]
+    assert len(brain.load_runs(runs)) == 2  # append-only, nothing deleted
+    assert "netzebw_2026_v1" in brain.leaderboard_text(runs)  # the hidden count is announced

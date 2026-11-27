@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from flexpilot.config import DEFAULT_CONFIG_PATH
+from flexpilot.config import DEFAULT_CONFIG_PATH, _read_yaml
 from flexpilot.data.loaders import PROJECT_ROOT
 
 BRAIN_DIR = PROJECT_ROOT / "brain"
@@ -32,6 +32,12 @@ TZ = ZoneInfo("Europe/Berlin")
 # Current evaluation design per layer. Records of a layer with another design (or none) are SUPERSEDED: they stay in
 # runs.jsonl (append-only) but are hidden from the leaderboard. Layer B v2 = consistent EV start state.
 LAYER_DESIGN: dict[str, str | None] = {"A": None, "B": "ev_start_v2"}
+OLD_TARIFF = "netzebw_2026_v1"  # records written before the field existed (secondary-source §14a windows)
+
+
+def current_tariff() -> str:
+    """``tariff_version`` of the default config: the leaderboard and "current best" show only this tariff."""
+    return str(_read_yaml(DEFAULT_CONFIG_PATH)["tariff_version"])
 
 
 def require_final(split: str, final: bool) -> None:
@@ -75,6 +81,7 @@ def record_run(
     path: Path = RUNS_PATH,
     layer: str = "A",
     design: str | None = None,
+    tariff_version: str | None = None,
 ) -> dict[str, Any]:
     """Append one run to the registry and return the record. Never rewrites earlier lines."""
     if split not in SPLITS:
@@ -92,6 +99,7 @@ def record_run(
         "config_sha256": config_sha256(cfg_path) if cfg_path.exists() else "",
         "layer": layer,
         "design": design,
+        "tariff_version": tariff_version or current_tariff(),
         "strategy": strategy,
         "split": split,
         "final": bool(final and split == "test"),
@@ -119,10 +127,14 @@ def load_runs(path: Path = RUNS_PATH) -> list[dict[str, Any]]:
 def best_runs(split: str, path: Path = RUNS_PATH, layer: str = "A") -> list[dict[str, Any]]:
     """Per strategy the run with the lowest mean cost on ``split`` (of one layer), cheapest first.
 
-    Records written before layers existed count as layer A.
+    Records written before layers existed count as layer A; records without ``tariff_version`` count as
+    ``OLD_TARIFF`` and are hidden (only the current tariff is shown).
     """
     best: dict[str, dict[str, Any]] = {}
+    tariff = current_tariff()
     for r in load_runs(path):
+        if r.get("tariff_version", OLD_TARIFF) != tariff:
+            continue
         if r["split"] != split or r.get("layer", "A") != layer or (split == "test" and not r.get("final")):
             continue
         if r.get("design") != LAYER_DESIGN.get(layer):  # superseded design (e.g. Layer B with the fixed EV start 0.5)
@@ -168,8 +180,15 @@ def leaderboard_text(path: Path = RUNS_PATH) -> str:
             rows = [(_row_b if layer == "B" else _row)(r) for r in runs]
             parts += [f"**{layer_title} - {title}** - best run per strategy (€/day net cost; ± over seeds if several "
                       "seeds, else over days)", "", head, "|" + "---|" * (head.count("|") - 1), *rows, ""]  # fmt: skip
-    old = {(r["layer"], r["strategy"], r["split"]) for r in load_runs(path)
+    tariff = current_tariff()
+    runs = [r for r in load_runs(path) if r.get("tariff_version", OLD_TARIFF) == tariff]
+    old = {(r["layer"], r["strategy"], r["split"]) for r in runs
            if r.get("layer", "A") != "A" and r.get("design") != LAYER_DESIGN.get(r.get("layer", "A"))}  # fmt: skip
+    n_old = len({(r.get("layer", "A"), r["strategy"], r["split"]) for r in load_runs(path)
+                 if r.get("tariff_version", OLD_TARIFF) != tariff})  # fmt: skip
+    if n_old:
+        parts += [f"_Tariff {tariff}: {n_old} strategy/split results of earlier tariff versions "
+                  f"({OLD_TARIFF}, secondary-source §14a windows) are hidden; they remain in runs.jsonl._", ""]
     if old:
         parts += [f"_Superseded and hidden: {len(old)} Layer B strategy/split results of the old design (fixed EV start "
                   "SoC 0.5, before 'consistent EV start v2'); they remain in runs.jsonl._", ""]

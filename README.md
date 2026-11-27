@@ -16,7 +16,7 @@ One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
   |---:|---:|---|---|
   | 0 | 1 | SoC (Ladezustand) | 0..1 |
   | 1–24 | 24 | gross buy price now, +1 h … +23 h (known; hours past midnight from the next day) | ÷ 0.5 €/kWh |
-  | 25–27 | 3 | §14a Modul 3 window one-hot now: low NT / standard ST / high HT (always ST in Q2/Q3) | 0/1 |
+  | 25–27 | 3 | §14a Modul 3 window one-hot now: low NT / standard ST / high HT (ST in quarters where Modul 3 is not active; with the Netze BW 2026 config all four are active) | 0/1 |
   | 28–34 | 7 | PV now, +1 h … +6 h (future values noisy) | ÷ kWp |
   | 35–41 | 7 | base load now, +1 h … +6 h (future values noisy) | ÷ 5 kW |
   | 42–43 | 2 | hour of day sin, cos | −1..1 |
@@ -41,8 +41,10 @@ One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
   levies = Stromsteuer 2.05 + Konzessionsabgabe 1.666 + Aufschlag besondere Netznutzung 1.559 + KWKG 0.446 +
   Offshore 0.941 ct/kWh (BDEW Strompreisanalyse 2026; modelling assumption: 2026 levies for all years). VAT also
   applies at negative day-ahead prices. Feed-in 7.86 ct/kWh without VAT (§12(3) UStG). Grid fee = Netze BW
-  §14a Modul 3 2026 (net): NT 01–05 h 3.65 ct, HT 09–11 h and 17–20 h 11.90 ct, ST otherwise 9.31 ct per kWh,
-  active only in Q1 and Q4 (Q2/Q3: standard all day). Modelling assumption: the 2026 fees and windows are
+  §14a Modul 3 2026 (net; Netze BW "Netzentgelte Strom 2026", Version 1.2, Stand 12.12.2025, p. 7): NT 10–14 h
+  3.03 ct, HT 17–22 h 11.06 ct, ST otherwise (00–10, 14–17, 22–24 h) 7.57 ct per kWh, active in all four
+  quarters (`tariff_version: netzebw_2026_v2`; `active_quarters` stays configurable). Not modelled: Modul 3 needs
+  Modul 1 (flat 80 € gross/year + Stabilitätsprämie), a yearly constant without hourly effect. Modelling assumption: the 2026 fees and windows are
   applied to all years of the data (2024–2026). No feed-in tariff at negative day-ahead prices (§51 EEG,
   Solarspitzengesetz).
 - **Terminal value (last step), asymmetric:** with ΔE = stored energy at the end − at the start and

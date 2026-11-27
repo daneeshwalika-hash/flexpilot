@@ -37,7 +37,8 @@ class FeeWindow:
     hours: tuple[int, ...]
 
 
-FEE_WINDOW_NAMES: tuple[str, ...] = ("low", "standard", "high")  # NT, ST, HT
+FEE_WINDOW_NAMES: tuple[str, ...] = ("low", "standard", "high")  # internal order (observation one-hot)
+FEE_TIER_KEYS: dict[str, str] = {"low": "NT", "standard": "ST", "high": "HT"}  # config tier name of each window
 
 
 def quarter_of_month(month: int) -> int:
@@ -134,6 +135,7 @@ class HouseholdConfig:
     no_feed_in_at_negative_price: bool = True
     wear_cost_eur_per_kwh: float = 0.02
     forecast_noise: float = 0.10
+    tariff_version: str = ""  # e.g. "netzebw_2026_v2"; every brain record carries it
 
     @property
     def levies_eur_per_kwh(self) -> float:
@@ -152,12 +154,18 @@ def _section(raw: dict[str, Any], key: str) -> dict[str, Any]:
     return value
 
 
-def _fee_window(raw: dict[str, Any], key: str) -> FeeWindow:
-    sec = _section(raw, key)
+def _fee_window(tiers: dict[str, Any], name: str) -> FeeWindow:
+    """One tier (``NT`` / ``ST`` / ``HT``) of ``grid_fee.tiers``: net price and [start, end) hour ranges."""
+    key = FEE_TIER_KEYS[name]
     try:
-        return FeeWindow(float(sec["eur_per_kwh"]), tuple(int(h) for h in sec["hours"]))
+        sec = tiers[key]
+        hours: list[int] = []
+        for start, end in sec["hours"]:
+            _require(0 <= int(start) < int(end) <= 24, f"grid_fee.tiers.{key}: range [{start}, {end}) must be within 0..24")
+            hours.extend(range(int(start), int(end)))
+        return FeeWindow(float(sec["eur_per_kwh"]), tuple(hours))
     except (KeyError, TypeError, ValueError) as exc:
-        raise ConfigError(f"Invalid grid_fee.{key}: {exc!r}") from exc
+        raise ConfigError(f"Invalid grid_fee.tiers.{key}: {exc!r}") from exc
 
 
 def _validate(cfg: HouseholdConfig) -> None:
@@ -231,6 +239,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
     try:
         loc = _section(raw, "location")
         fee = _section(raw, "grid_fee")
+        tiers = _section(fee, "tiers")
+        _require(bool(raw.get("tariff_version")), "Missing 'tariff_version' (e.g. netzebw_2026_v2)")
         cfg = HouseholdConfig(
             location=Location(str(loc["name"]), float(loc["lat"]), float(loc["lon"])),
             pv_kwp=float(raw["pv_kwp"]),
@@ -242,9 +252,9 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
             levies=tuple((str(k), float(v)) for k, v in _section(raw, "levies_eur_per_kwh").items()),
             supplier_margin_eur_per_kwh=float(raw["supplier_margin_eur_per_kwh"]),
             grid_fee=GridFee(
-                low=_fee_window(fee, "low"),
-                standard=_fee_window(fee, "standard"),
-                high=_fee_window(fee, "high"),
+                low=_fee_window(tiers, "low"),
+                standard=_fee_window(tiers, "standard"),
+                high=_fee_window(tiers, "high"),
                 active_quarters=tuple(int(q) for q in fee.get("active_quarters", [1, 2, 3, 4])),
             ),
             ev=_ev_config(_section(raw, "ev")),
@@ -255,6 +265,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG_PATH) -> HouseholdConfig:
             no_feed_in_at_negative_price=bool(raw.get("no_feed_in_at_negative_price", True)),
             wear_cost_eur_per_kwh=float(raw.get("wear_cost_eur_per_kwh", 0.02)),
             forecast_noise=float(raw.get("forecast_noise", 0.10)),
+            tariff_version=str(raw["tariff_version"]),
         )
     except (KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, ConfigError):

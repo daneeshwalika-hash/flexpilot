@@ -268,7 +268,7 @@ def live_charts(
 
     # (a) buy price bars with §14a windows.
     # Standard (ST) hours stay unshaded; low (NT) green, high (HT) red. Outside the Modul 3
-    # quarters (Q2/Q3) the whole day is standard.
+    # quarters (config: active_quarters) the whole day is standard.
     windows = list(profile["window"])
     for name, first, last in _blocks(windows):
         if name == "standard":

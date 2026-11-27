@@ -40,11 +40,11 @@ def test_figures_build_before_during_and_after_day() -> None:
 def test_live_charts_shade_modul3_windows_only_in_active_quarters() -> None:
     df, cfg = load_hourly(sample=True), load_config()
     b = cfg.battery
-    prof = day_profile(df, DATE, cfg)  # January: Modul 3 active
+    prof = day_profile(df, DATE, cfg)  # Modul 3 active in all quarters
     fig = live_charts(prof, pd.DataFrame(), pd.DataFrame(), "A", "B", b.soc_min, b.soc_max)
     rects = sorted((s.x0, s.x1) for s in fig.layout.shapes if s.type == "rect")
-    assert rects == [(0.5, 4.5), (8.5, 10.5), (16.5, 19.5)]  # NT 01-05, HT 09-11 and 17-20
-    summer = prof.assign(window="standard")  # Q2/Q3: every hour standard
+    assert rects == [(9.5, 13.5), (16.5, 21.5)]  # NT 10-14, HT 17-22 (ST unshaded)
+    summer = prof.assign(window="standard")  # inactive quarter (configurable active_quarters): every hour standard
     fig = live_charts(summer, pd.DataFrame(), pd.DataFrame(), "A", "B", b.soc_min, b.soc_max)
     assert not [s for s in fig.layout.shapes if s.type == "rect"]
     assert any("inactive" in a.text for a in fig.layout.annotations)

@@ -18,11 +18,11 @@ def cfg() -> HouseholdConfig:
 
 
 def test_grid_charge_stats_counts_only_real_grid_charging(cfg: HouseholdConfig) -> None:
-    # January: §14a Modul 3 active (NT 01-05 h, HT 09-11 h and 17-20 h, ST otherwise).
+    # §14a Modul 3 (tariff v2): NT 10-13 h, HT 17-21 h, ST otherwise.
     hourly = pd.DataFrame(
         {
             "date": ["2024-01-05"] * 4,
-            "hour": [2, 3, 12, 18],
+            "hour": [11, 12, 3, 18],
             "mode": ["GRID_FULL", "GRID_FULL", "GRID_HALF", "GRID_HALF"],
             "pv_kw": [0.0, 0.0, 4.0, 0.0],
             "load_kw": [0.5, 0.5, 1.0, 1.0],
@@ -40,7 +40,7 @@ def test_grid_charge_stats_counts_only_real_grid_charging(cfg: HouseholdConfig) 
 
 
 def test_grid_charge_stats_partial_pv_counts_only_the_grid_part(cfg: HouseholdConfig) -> None:
-    hourly = pd.DataFrame({"date": ["2024-01-05", "2024-01-06"], "hour": [12, 12], "mode": ["GRID_FULL"] * 2,
+    hourly = pd.DataFrame({"date": ["2024-01-05", "2024-01-06"], "hour": [8, 8], "mode": ["GRID_FULL"] * 2,
                            "pv_kw": [2.0, 0.0], "load_kw": [1.0, 1.0], "battery_grid_kwh": [5.0, 0.0]})  # fmt: skip
     stats = grid_charge_stats(hourly, cfg)
     assert stats["grid_charge_kwh_day"] == pytest.approx((5.0 - 1.0) / 2)  # 1 kWh of the 5 is PV surplus

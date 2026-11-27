@@ -52,8 +52,8 @@ def test_layer_a_is_bit_identical_on_sample(sample: pd.DataFrame, cfg_a: Househo
     assert not env.ev_enabled and env.observation_space.shape == (OBS_SIZE,) and env.action_space.n == 5
     sc = evaluate(SelfConsumptionPolicy(cfg_a), env=env)["net_cost_eur"].to_numpy()
     lp = evaluate("lp", env=env)["net_cost_eur"].to_numpy()
-    assert float(sc.sum()) == pytest.approx(21.104119573356844, abs=1e-12)
-    assert float(lp.sum()) == pytest.approx(17.212430599818678, abs=1e-12)
+    assert float(sc.sum()) == pytest.approx(19.972517642051095, abs=1e-12)
+    assert float(lp.sum()) == pytest.approx(17.022429749755705, abs=1e-12)
     env = FlexHomeEnv(data=sample, split="train", config=cfg_a)
     obs, _ = env.reset(seed=123)
     total, obs_sum, rng = 0.0, float(obs.sum()), np.random.default_rng(5)
@@ -64,15 +64,15 @@ def test_layer_a_is_bit_identical_on_sample(sample: pd.DataFrame, cfg_a: Househo
             total, obs_sum, done = total + r, obs_sum + float(obs.sum()), terminated or truncated
         obs, _ = env.reset()
         obs_sum += float(obs.sum())
-    assert total == pytest.approx(-6.31178982725031, abs=1e-12)
-    assert obs_sum == pytest.approx(1410.1107664108276, abs=1e-9)
+    assert total == pytest.approx(-7.162800495358147, abs=1e-12)
+    assert obs_sum == pytest.approx(1350.818320274353, abs=1e-9)
 
 
 @pytest.mark.skipif(not PROCESSED_PATH.exists(), reason="full processed data not available")
 def test_layer_a_val_reference_numbers(cfg_a: HouseholdConfig) -> None:
     env = FlexHomeEnv(split="val", config=cfg_a)
-    assert evaluate(SelfConsumptionPolicy(cfg_a), env=env)["net_cost_eur"].mean() == pytest.approx(0.4538, abs=5e-5)
-    assert evaluate("lp", env=env)["net_cost_eur"].mean() == pytest.approx(0.2765, abs=5e-5)
+    assert evaluate(SelfConsumptionPolicy(cfg_a), env=env)["net_cost_eur"].mean() == pytest.approx(0.4234, abs=5e-5)
+    assert evaluate("lp", env=env)["net_cost_eur"].mean() == pytest.approx(0.2830, abs=5e-5)
 
 
 def test_layer_a_obs_is_prefix_of_layer_b_obs(

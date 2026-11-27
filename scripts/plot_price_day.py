@@ -1,7 +1,7 @@
 """Plot the 2026 day with the most negative-price hours: price, PV, load and §14a grid-fee windows.
 
-The §14a Modul 3 windows (NT/ST/HT) apply only in the config's active quarters (Q1/Q4); on a
-day in Q2/Q3 every hour is standard.
+The §14a Modul 3 windows (NT/ST/HT) apply only in the config's active quarters (all four with the
+Netze BW 2026 tariff); on a day in an inactive quarter every hour is standard.
 
 Usage:
     uv run python scripts/plot_price_day.py [--year 2026] [--out results/figures/price_day_2026.png]

@@ -414,10 +414,10 @@ def test_battery_apply_efficiency(cfg: HouseholdConfig) -> None:
 
 
 def test_prices(cfg: HouseholdConfig) -> None:
-    # Netze BW §14a Modul 3 (2026): NT 0.0365, ST 0.0931, HT 0.1190 EUR/kWh, active in Q1 + Q4.
-    assert list(grid_fee([3, 10, 17], [1, 1, 1], cfg)) == [0.0365, 0.1190, 0.1190]
+    # Netze BW §14a Modul 3 (2026, tariff netzebw_2026_v2): NT 0.0303, ST 0.0757, HT 0.1106 EUR/kWh, active in all quarters.
+    assert list(grid_fee([3, 10, 17], [1, 1, 1], cfg)) == [0.0757, 0.0303, 0.1106]
     buy = buy_price([0.1, -0.05], [17, 3], [1, 1], cfg)
-    assert buy == pytest.approx([1.19 * (0.1 + 0.06662 + 0.025 + 0.1190), 1.19 * (-0.05 + 0.06662 + 0.025 + 0.0365)])
+    assert buy == pytest.approx([1.19 * (0.1 + 0.06662 + 0.025 + 0.1106), 1.19 * (-0.05 + 0.06662 + 0.025 + 0.0757)])
     assert list(feed_in_price([0.1, -0.01, 0.0], cfg)) == [0.0786, 0.0, 0.0786]
     no_rule = dataclasses.replace(cfg, no_feed_in_at_negative_price=False)
     assert list(feed_in_price([-0.01], no_rule)) == [0.0786]
@@ -429,43 +429,44 @@ def test_buy_price_formula_hand_examples(cfg: HouseholdConfig) -> None:
     assert cfg.levies_eur_per_kwh == pytest.approx(0.0205 + 0.01666 + 0.01559 + 0.00446 + 0.00941)
     assert cfg.levies_eur_per_kwh == pytest.approx(0.06662)
     assert cfg.supplier_margin_eur_per_kwh == 0.025
-    # Standard hour (ST 0.0931): 1.19 * (0.10 + 0.06662 + 0.025 + 0.0931) = 0.3388
-    st = buy_price([0.10], [12], [1], cfg)[0]
-    assert st == pytest.approx(0.338817, abs=1e-6)
-    assert round(st, 4) == 0.3388
-    # Negative day-ahead at 03:00 in January (NT 0.0365): VAT applies to the negative net price too.
-    neg = buy_price([-0.20], [3], [1], cfg)[0]
-    assert neg == pytest.approx(1.19 * (-0.20 + 0.06662 + 0.025 + 0.0365))
-    assert neg == pytest.approx(-0.0855372, abs=1e-7) and neg < 0
+    # Standard hour 08:00 (ST 0.0757): 1.19 * (0.10 + 0.06662 + 0.025 + 0.0757) = 1.19 * 0.26732 = 0.318111 (by hand)
+    st = buy_price([0.10], [8], [1], cfg)[0]
+    assert st == pytest.approx(0.3181108, abs=1e-7)
+    assert round(st, 4) == 0.3181
+    # Negative day-ahead at 12:00 in January (NT 0.0303): VAT applies to the negative net price too.
+    # 1.19 * (-0.20 + 0.06662 + 0.025 + 0.0303) = 1.19 * -0.07808 = -0.0929152 (by hand)
+    neg = buy_price([-0.20], [12], [1], cfg)[0]
+    assert neg == pytest.approx(-0.0929152, abs=1e-7) and neg < 0
     # Feed-in has no VAT (small PV, §12(3) UStG).
     assert feed_in_price([0.10], cfg)[0] == 0.0786
 
 
-def test_grid_fee_lookup_modul3_windows_and_quarters(cfg: HouseholdConfig) -> None:
-    nt, st, ht = 0.0365, 0.0931, 0.1190
-    # NT at 03:00 in January, HT at 18:00 in November, ST at 18:00 in July (Modul 3 inactive in Q3).
-    assert cfg.grid_fee.fee_for_hour(3, 1) == nt and cfg.grid_fee.window_for(3, 1) == "low"
-    assert cfg.grid_fee.fee_for_hour(18, 11) == ht and cfg.grid_fee.window_for(18, 11) == "high"
-    assert cfg.grid_fee.fee_for_hour(18, 7) == st and cfg.grid_fee.window_for(18, 7) == "standard"
-    # Vectorised lookup agrees and follows the windows hour by hour.
-    assert list(grid_fee([3, 18, 18], [1, 11, 7], cfg)) == [nt, ht, st]
-    jan = window_index(np.arange(24), 1, cfg)
-    assert [WINDOWS[i] for i in jan] == (
-        ["standard"]
-        + ["low"] * 4
-        + ["standard"] * 4
-        + ["high"] * 2
-        + ["standard"] * 6
-        + ["high"] * 3
-        + ["standard"] * 4
-    )
-    for month in (4, 5, 6, 7, 8, 9):  # Q2 / Q3: every hour standard
-        assert set(window_index(np.arange(24), month, cfg)) == {WINDOWS.index("standard")}
+def test_grid_fee_tiers_map_every_hour_and_are_active_in_all_quarters(cfg: HouseholdConfig) -> None:
+    """Official Netze BW 2026 Modul 3: NT 10-14, HT 17-22, ST otherwise; active in Q1-Q4."""
+    assert cfg.tariff_version == "netzebw_2026_v2" and cfg.grid_fee.active_quarters == (1, 2, 3, 4)
+    expected = {h: "low" if 10 <= h < 14 else "high" if 17 <= h < 22 else "standard" for h in range(24)}
+    for month in range(1, 13):  # every quarter
+        assert {h: cfg.grid_fee.window_for(h, month) for h in range(24)} == expected
+        assert [WINDOWS[i] for i in window_index(np.arange(24), month, cfg)] == list(expected.values())
+    assert [h for h, n in expected.items() if n == "low"] == [10, 11, 12, 13]
+    assert [h for h, n in expected.items() if n == "high"] == [17, 18, 19, 20, 21]
+    nt, st, ht = 0.0303, 0.0757, 0.1106
+    assert [cfg.grid_fee.fee_for_hour(h, 7) for h in (9, 10, 13, 14, 16, 17, 21, 22)] == [st, nt, nt, st, st, ht, ht, st]
+    assert list(grid_fee([12, 18, 23], [7, 11, 1], cfg)) == [nt, ht, st]
+
+
+def test_inactive_quarters_are_all_standard_when_configured(cfg: HouseholdConfig) -> None:
+    """active_quarters stays configurable (other grid operators: Q1 + Q4 only)."""
+    q14 = dataclasses.replace(cfg, grid_fee=dataclasses.replace(cfg.grid_fee, active_quarters=(1, 4)))
+    for month in (4, 5, 6, 7, 8, 9):
+        assert set(window_index(np.arange(24), month, q14)) == {WINDOWS.index("standard")}
+        assert q14.grid_fee.window_for(12, month) == "standard"
     for month in (1, 2, 3, 10, 11, 12):
-        assert set(window_index(np.arange(24), month, cfg)) == {0, 1, 2}
+        assert set(window_index(np.arange(24), month, q14)) == {0, 1, 2}
 
 
-def test_observation_window_one_hot_is_standard_in_summer(cfg: HouseholdConfig) -> None:
+def test_observation_window_one_hot_is_standard_in_inactive_quarters(cfg: HouseholdConfig) -> None:
+    cfg = dataclasses.replace(cfg, grid_fee=dataclasses.replace(cfg.grid_fee, active_quarters=(1, 4)))
     ts = pd.date_range("2024-07-01", periods=48, freq="h", tz="Europe/Berlin").tz_convert("UTC")
     data = pd.DataFrame({"ts_utc": ts, "ts_local": ts.tz_convert("Europe/Berlin"), "price_eur_kwh": 0.1,
                          "temp_c": 20.0, "pv_kw": 0.0, "load_kw": 0.5})  # fmt: skip
@@ -474,4 +475,4 @@ def test_observation_window_one_hot_is_standard_in_summer(cfg: HouseholdConfig) 
     for _ in range(24):
         assert list(obs[OBS_WINDOW : OBS_WINDOW + 3]) == [0.0, 1.0, 0.0]
         obs, *_ = env.step(0)
-    assert env.day_inputs()["buy_price"].to_numpy() == pytest.approx(1.19 * (0.1 + 0.06662 + 0.025 + 0.0931))
+    assert env.day_inputs()["buy_price"].to_numpy() == pytest.approx(1.19 * (0.1 + 0.06662 + 0.025 + 0.0757))
