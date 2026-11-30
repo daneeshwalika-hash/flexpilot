@@ -15,6 +15,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | Mode expert (LP -> modes) | 0.317 ± 1.377 (days) | 1 | 0.24 | 65/11/15 | 0.91 | 2026-11-27 | 9a66c64+dirty |
 | BC+PPO (150 ep) | 0.346 ± 0.005 (seeds) | 3 | 0.45 ± 0.04 | 60.7/12.7/17.7 | 0.72 ± 0.13 | 2026-11-27 | 9a66c64+dirty |
 | BC-only (150 ep) | 0.360 ± 1.424 (days) | 1 | 0.55 | 57/18/16 | 0.75 | 2026-11-27 | 9a66c64+dirty |
+| BC_only_e150 | 0.360 ± 1.424 (days) | 1 | 0.55 | 57/18/16 | 0.75 | 2026-11-30 | e3f7685+dirty |
 | DQN 500k | 0.395 ± 0.024 (seeds) | 3 | 0.79 ± 0.17 | 49.3/27.3/14.3 | 0.26 ± 0.22 | 2026-11-27 | e94295d+dirty |
 | PPO 500k ent_coef=0 | 0.412 ± 0.008 (seeds) | 3 | 0.92 ± 0.06 | 17.7/8.7/64.7 | 0.00 ± 0.00 | 2026-11-27 | e94295d+dirty |
 | SelfConsumption | 0.423 ± 1.508 (days) | 1 | 1.00 | 0/0/91 | 0.00 | 2026-11-27 | 35459f6+dirty |
@@ -29,6 +30,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | Mode expert (LP -> modes) | 0.341 ± 1.492 (days) | 1 | 0.25 | 45/8/8 | 1.10 | 2026-11-27 | 9a66c64+dirty |
 | BC+PPO (150 ep) | 0.375 ± 0.008 (seeds) | 3 | 0.47 ± 0.05 | 41.0/8.3/11.7 | 0.85 ± 0.14 | 2026-11-27 | 9a66c64+dirty |
 | BC-only (150 ep) | 0.392 ± 1.547 (days) | 1 | 0.58 | 38/12/11 | 0.96 | 2026-11-27 | 9a66c64+dirty |
+| BC_only_e150 | 0.392 ± 1.547 (days) | 1 | 0.58 | 38/12/11 | 0.96 | 2026-11-30 | e3f7685+dirty |
 | DQN 500k | 0.423 ± 0.029 (seeds) | 3 | 0.78 ± 0.19 | 34.0/17.7/9.3 | 0.36 ± 0.31 | 2026-11-27 | e94295d+dirty |
 | PPO 500k ent_coef=0 | 0.444 ± 0.010 (seeds) | 3 | 0.91 ± 0.07 | 13.3/6.0/41.7 | 0.00 ± 0.00 | 2026-11-27 | e94295d+dirty |
 | SelfConsumption | 0.458 ± 1.625 (days) | 1 | 1.00 | 0/0/61 | 0.00 | 2026-11-27 | 35459f6+dirty |
@@ -46,6 +48,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | Mode expert (LP -> modes) | 2.459 ± 2.467 (days) | 1 | 0.88 | 85/5/1 | 1.12 | 11.4 | 0.21 | 2026-11-27 | 35459f6+dirty |
 | EV_SmartPV_dayplan | 2.500 ± 2.385 (days) | 1 | 1.00 | 90/0/1 | 0.00 | 11.2 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | BC-only (Layer B)+Shield | 2.524 ± 2.334 (days) | 1 | 1.07 | 84/7/0 | 0.89 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
+| BC_only_layer_b_shield | 2.524 ± 2.334 (days) | 1 | 1.07 | 42/45/4 | 0.89 | 12.2 | 0.00 | 2026-11-30 | e3f7685+dirty |
 | PPO 500k (Layer B)+Shield | 2.532 ± 0.020 (seeds) | 3 | 1.10 ± 0.06 | 85.0/6.0/0.0 | 0.00 ± 0.00 | 12.3 | 0.00 | 2026-11-27 | e94295d+dirty |
 | PPO 500k (Layer B) | 2.572 ± 0.036 (seeds) | 3 | 1.21 ± 0.11 | 86.0/5.0/0.0 | 0.00 ± 0.00 | 10.9 | 0.14 | 2026-11-27 | e94295d+dirty |
 | BC+PPO (Layer B) | 2.648 ± 0.016 (seeds) | 3 | 1.44 ± 0.05 | 84.7/6.3/0.0 | 0.74 ± 0.03 | 10.5 | 0.36 | 2026-11-27 | e94295d+dirty |
@@ -68,6 +71,7 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | BC+PPO (Layer B)+Shield | 2.529 ± 0.016 (seeds) | 3 | 0.68 ± 0.04 | 61.0/0.0/0.0 | 0.88 ± 0.04 | 12.2 | 0.00 | 2026-11-27 | e94295d+dirty |
 | Mode expert (LP -> modes) | 2.577 ± 2.531 (days) | 1 | 0.81 | 58/2/1 | 1.25 | 11.6 | 0.21 | 2026-11-27 | 35459f6+dirty |
 | BC-only (Layer B)+Shield | 2.638 ± 2.444 (days) | 1 | 0.97 | 60/1/0 | 1.02 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
+| BC_only_layer_b_shield | 2.638 ± 2.444 (days) | 1 | 0.97 | 31/27/3 | 1.02 | 12.1 | 0.00 | 2026-11-30 | e3f7685+dirty |
 | EV_SmartPV_dayplan | 2.651 ± 2.459 (days) | 1 | 1.00 | 61/0/0 | 0.00 | 11.0 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | PPO 500k (Layer B)+Shield | 2.655 ± 0.031 (seeds) | 3 | 1.01 ± 0.08 | 60.0/1.0/0.0 | 0.00 ± 0.00 | 12.1 | 0.00 | 2026-11-27 | e94295d+dirty |
 | PPO 500k (Layer B) | 2.707 ± 0.019 (seeds) | 3 | 1.15 ± 0.05 | 59.3/1.7/0.0 | 0.00 ± 0.00 | 10.9 | 0.15 | 2026-11-27 | e94295d+dirty |

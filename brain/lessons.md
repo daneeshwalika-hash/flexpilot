@@ -139,3 +139,10 @@
 - **Result:** Layer A: PPO 0.95 -> 0.36 and DQN 0.36-0.48 -> 0.39, both end near but not below SelfConsumption 0.353; BC+PPO starts at 0.294 (after BC) and ends 0.299, always below the rule. Layer B (no shield): PPO 7.7 -> 2.30, DQN 7.3 -> 2.75, BC+PPO 2.29 -> 2.34, none below EV_SmartPV_dayplan 2.193; with shield final PPO 2.299, DQN 2.400, BC+PPO 2.211 (misses 4.7/7.3/5.0 of 24 -> 0)
 - **Conclusion:** Plain RL needs ~150-250k steps just to reach rule level, BC gives that level at step 0 and fine-tuning only adds noise (+/-0.01 A, +/-0.1 B); the shield is what brings Layer B near the rule. Callback-day numbers are optimistic, official ones are val_unseen61.
 - **Next action:** None (figures and results/learning_curves.md for the slides)
+
+## 2026-11-30 · PPO fine-tuning adds value over BC-only, and the win over the best rule is significant (val_unseen61, per-day paired bootstrap)
+- **Hypothesis:** PPO fine-tuning adds value over BC-only, and the win over the best rule is significant (val_unseen61, per-day paired bootstrap)
+- **Experiment:** Recorded BC_only_e150 and BC_only_layer_b_shield (saved bc_only models, 1 model per layer), paired per-day differences with 95% bootstrap CI (10k resamples, seed 0)
+- **Result:** Layer A: BC-only 0.392 vs BC+PPO 0.375 (diff -0.018, CI [-0.043, +0.000], not significant); BC+PPO vs SelfConsumption -0.083 [-0.114, -0.055], BC-only -0.066 [-0.100, -0.034]. Layer B +Shield: BC-only 2.638 vs BC+PPO 2.529 (diff -0.109 [-0.163, -0.061], significant); BC+PPO vs EV_SmartPV_dayplan -0.122 [-0.201, -0.048], BC-only -0.013 [-0.104, +0.075] (not significant). All val_unseen61 numbers come from best_model.zip.
+- **Conclusion:** BC alone already beats the rule in A; fine-tuning adds a small, not significant gain in A but a significant one in B, where BC-only is only on par with the rule. Days are autocorrelated, CIs are optimistic. Note: the first script run recorded the BC_only strategies twice (identical duplicates in runs.jsonl, append-only).
+- **Next action:** None
