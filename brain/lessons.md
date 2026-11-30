@@ -132,3 +132,10 @@
 - **Result:** Without shield 2.825 ± 0.043 €/day, 9.7 of 54 departures missed, shortfall 0.44 kWh/day; with shield 2.529 ± 0.016, 0 of 54 missed. Plain PPO misses 6.7, DQN 9.3, BC-only 10.0 of 54 without shield.
 - **Conclusion:** Imitating a safe expert does not make the learned policy safe; the shield is a required runtime component, and cost of safety is negative (−0.297 €/day) because a missed departure costs 0.79 €/kWh. Also fixed two reporting inconsistencies: Layer B optimality gap now uses EV_SmartPV_dayplan = 1.00 (was EV_Immediate), and grid-charge kWh/day is one shared function (the histogram script had averaged over 91 val days, the tables over val_unseen61: BC+PPO A 0.72 vs 0.85, B 0.70 vs 0.88; same formula).
 - **Next action:** Slides: use the corrected tables; no new training.
+
+## 2026-11-30 · Learning curves (callback days, v2, 3 seeds) show how PPO, DQN and BC+PPO approach the rules
+- **Hypothesis:** Learning curves (callback days, v2, 3 seeds) show how PPO, DQN and BC+PPO approach the rules
+- **Experiment:** Plotted evaluations.npz of the v2 runs (30 callback days), BC-only as step 0, Layer B unshielded plus final model with shield; evaluation only
+- **Result:** Layer A: PPO 0.95 -> 0.36 and DQN 0.36-0.48 -> 0.39, both end near but not below SelfConsumption 0.353; BC+PPO starts at 0.294 (after BC) and ends 0.299, always below the rule. Layer B (no shield): PPO 7.7 -> 2.30, DQN 7.3 -> 2.75, BC+PPO 2.29 -> 2.34, none below EV_SmartPV_dayplan 2.193; with shield final PPO 2.299, DQN 2.400, BC+PPO 2.211 (misses 4.7/7.3/5.0 of 24 -> 0)
+- **Conclusion:** Plain RL needs ~150-250k steps just to reach rule level, BC gives that level at step 0 and fine-tuning only adds noise (+/-0.01 A, +/-0.1 B); the shield is what brings Layer B near the rule. Callback-day numbers are optimistic, official ones are val_unseen61.
+- **Next action:** None (figures and results/learning_curves.md for the slides)
