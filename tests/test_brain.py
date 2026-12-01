@@ -116,3 +116,13 @@ def test_regap_rescales_old_layer_b_gaps_from_stored_costs() -> None:
     assert out["agent"]["metrics"]["opt_gap_std"] == pytest.approx(0.141421356, rel=1e-6)  # std of 0.4 / 0.6
     assert out["agent"]["metrics"]["counts_reference"] == "EV_Immediate"
     assert best["agent"]["metrics"]["opt_gap"] == 9.9  # the input is untouched
+
+
+def test_noise_level_runs_are_recorded_but_kept_off_the_leaderboard(tmp_path: Path) -> None:
+    runs = tmp_path / "runs.jsonl"
+    _record(runs, "official", 0.4)
+    _record(runs, "official [noise 0.25]", 0.1, noise_level=0.25)
+    rows = brain.load_runs(runs)
+    assert "noise_level" not in rows[0] and rows[1]["noise_level"] == 0.25
+    assert [r["strategy"] for r in brain.best_runs("val", runs)] == ["official"]
+    assert len(rows) == 2  # append-only, nothing deleted

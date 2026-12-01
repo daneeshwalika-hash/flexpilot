@@ -18,8 +18,17 @@ from flexpilot.analysis.forecast_noise import (
 from flexpilot.brain import optimality_gap as brain_gap
 from flexpilot.config import load_config
 from flexpilot.data.loaders import PROJECT_ROOT
-from flexpilot.data.splits import load_hourly
+from flexpilot.data.splits import PROCESSED_PATH, load_hourly
 from flexpilot.eval.evaluate import unseen_val_days
+
+# Git-ignored, local only: the GitHub runner has neither the full processed data nor the trained models.
+needs_data = pytest.mark.skipif(
+    not PROCESSED_PATH.exists(), reason="needs full data/processed/hourly_2024_2026.parquet (git-ignored, local only)"
+)
+_MODELS = [p for spec in LAYERS.values() for a in spec.agents for p in a.paths]
+needs_models = pytest.mark.skipif(
+    not all(p.exists() for p in _MODELS), reason="needs the trained models in results/models/ (git-ignored, local only)"
+)
 
 
 def _setup(layer: str, level: float):  # type: ignore[no-untyped-def]
@@ -35,12 +44,16 @@ def _bcppo_cost(layer: str, level: float, noise_seeds: tuple[int, ...]) -> float
     return float(np.mean([play(make_policy(a, p, cfg, spec.shield), env, dates, noise_seeds).cost.mean() for p in a.paths]))
 
 
+@needs_data
+@needs_models
 @pytest.mark.parametrize(("layer", "official"), [("A", 0.375), ("B", 2.529)])
 def test_training_noise_level_reproduces_official_numbers(layer: str, official: float) -> None:
     """The official val_unseen61 numbers were evaluated with the config's 10 % noise and reset seed 0."""
     assert _bcppo_cost(layer, 0.10, (0,)) == pytest.approx(official, abs=0.001)
 
 
+@needs_data
+@needs_models
 def test_same_seed_same_result_and_noise_matters() -> None:
     a1 = _bcppo_cost("A", 0.25, (3,))
     assert a1 == _bcppo_cost("A", 0.25, (3,))
@@ -48,6 +61,7 @@ def test_same_seed_same_result_and_noise_matters() -> None:
     assert a1 != _bcppo_cost("A", 0.0, (0,))
 
 
+@needs_data
 def test_rules_ignore_forecast_noise() -> None:
     for layer, rule in (("A", "SelfConsumption"), ("B", "EV_SmartPV_dayplan")):
         costs = []
@@ -57,6 +71,7 @@ def test_rules_ignore_forecast_noise() -> None:
         assert costs[0].equals(costs[1])
 
 
+@needs_data
 def test_prices_are_never_noised_pv_and_load_are() -> None:
     _, _, e0, dates = _setup("A", 0.0)
     _, _, e1, _ = _setup("A", 0.25)
