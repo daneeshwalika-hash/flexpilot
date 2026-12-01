@@ -83,6 +83,7 @@ def record_run(
     layer: str = "A",
     design: str | None = None,
     tariff_version: str | None = None,
+    noise_level: float | None = None,
 ) -> dict[str, Any]:
     """Append one run to the registry and return the record. Never rewrites earlier lines."""
     if split not in SPLITS:
@@ -113,6 +114,8 @@ def record_run(
         "mlflow_run_id": mlflow_run_id,
         "note": note,
     }
+    if noise_level is not None:  # forecast-noise robustness runs: kept out of the leaderboard (see best_runs)
+        record["noise_level"] = float(noise_level)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -137,6 +140,8 @@ def best_runs(split: str, path: Path = RUNS_PATH, layer: str = "A") -> list[dict
         if r.get("tariff_version", OLD_TARIFF) != tariff:
             continue
         if r["split"] != split or r.get("layer", "A") != layer or (split == "test" and not r.get("final")):
+            continue
+        if "noise_level" in r:  # robustness study with perturbed forecasts, not an official result
             continue
         if r.get("design") != LAYER_DESIGN.get(layer):  # superseded design (e.g. Layer B with the fixed EV start 0.5)
             continue
