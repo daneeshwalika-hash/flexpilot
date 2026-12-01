@@ -72,8 +72,13 @@ def solve_day(
     ev_day: EVDay | None = None,
     ev_start_soc: float = 0.5,
     battery_grid_charge: bool = True,
+    *,
+    t0: int = 0,
+    terminal_ref_soc: float | None = None,
+    ev_terminal_ref_soc: float | None = None,
+    price_ref: tuple[float, float] | None = None,
 ) -> LPResult:
-    """Solve one day with perfect foresight.
+    """Solve one day with perfect foresight (or, with ``t0`` > 0, the rest of a day from hour ``t0``).
 
     Args:
         day: 24 rows with hour, day_ahead_eur_kwh, buy_price, feed_in_price, pv_kw, load_kw
@@ -83,6 +88,12 @@ def solve_day(
         ev_cfg, ev_day, ev_start_soc: Layer B only (EV config, the day's trip and the EV SoC at 00:00).
         battery_grid_charge: False = the battery may only charge from PV surplus (variant "LP_no_batt_grid" used to
             split the headroom into a battery-arbitrage part and an EV/coordination part).
+        t0: hour of the day of the first row of ``day`` (rolling horizon, ``flexpilot.baselines.mpc``); the EV schedule
+            is indexed with the absolute hour ``t0 + t``. ``start_soc`` / ``ev_start_soc`` are then the SoCs at ``t0``.
+        terminal_ref_soc, ev_terminal_ref_soc: SoC at 00:00 of the day; the terminal value is taken on the change
+            relative to it, as in the env (default: the start SoC of ``day``, i.e. the whole-day case).
+        price_ref: (p_min, p_mean) of the whole day's buy prices for the terminal value (default: from ``day``).
+    The defaults reproduce the whole-day optimum exactly.
     """
     b = cfg.battery
     n = len(day)
@@ -92,8 +103,9 @@ def solve_day(
     feed = day["feed_in_price"].to_numpy(dtype=float)
     pv = day["pv_kw"].to_numpy(dtype=float)
     load = day["load_kw"].to_numpy(dtype=float)
-    p_min, p_mean = float(buy.min()), float(buy.mean())
+    p_min, p_mean = price_ref if price_ref is not None else (float(buy.min()), float(buy.mean()))
     e0 = start_soc * cap
+    e_ref = (start_soc if terminal_ref_soc is None else terminal_ref_soc) * cap
     e_range = (b.soc_max - b.soc_min) * cap
 
     prob = pulp.LpProblem("flexpilot_day", pulp.LpMinimize)
@@ -121,7 +133,7 @@ def solve_day(
         p_ev, eta_ev, cap_ev = ev_cfg.max_power_kw, ev_cfg.charging_efficiency, ev_cfg.capacity_kwh
         ev_range = (ev_cfg.soc_max - ev_cfg.soc_min) * cap_ev
         ev_kw = [p_ev] * n
-        evc = [prob.add_variable(f"ev_charge_{t}", lowBound=0, upBound=p_ev if ev_day.at_home(t) else 0.0) for t in T]
+        evc = [prob.add_variable(f"ev_charge_{t}", lowBound=0, upBound=p_ev if ev_day.at_home(t0 + t) else 0.0) for t in T]
         e_ev = [prob.add_variable(f"ev_energy_{t}", lowBound=ev_cfg.soc_min * cap_ev, upBound=ev_cfg.soc_max * cap_ev)
                 for t in range(n + 1)]  # fmt: skip
         ev_surplus = prob.add_variable("ev_delta_e_surplus", lowBound=0, upBound=ev_range)
@@ -130,11 +142,13 @@ def solve_day(
         shortfall = prob.add_variable("ev_shortfall_kwh", lowBound=0)
         prob += e_ev[0] == ev_start_soc * cap_ev
         for t in T:
-            trip = ev_day.trip_kwh if (ev_day.has_trip and t + 1 == ev_day.arrival_hour) else 0.0
+            trip = ev_day.trip_kwh if (ev_day.has_trip and t0 + t + 1 == ev_day.arrival_hour) else 0.0
             prob += e_ev[t + 1] == e_ev[t] + eta_ev * evc[t] - trip
-        if ev_day.has_trip:
-            prob += shortfall >= ev_cfg.target_soc * cap_ev - e_ev[ev_day.departure_hour]
-        prob += e_ev[n] - e_ev[0] == ev_surplus - ev_deficit
+        dep = ev_day.departure_hour - t0 if ev_day.has_trip else None  # type: ignore[operator]
+        if dep is not None and 0 < dep <= n:  # departure still ahead and inside the horizon
+            prob += shortfall >= ev_cfg.target_soc * cap_ev - e_ev[dep]
+        ev_ref = (ev_start_soc if ev_terminal_ref_soc is None else ev_terminal_ref_soc) * cap_ev
+        prob += e_ev[n] - ev_ref == ev_surplus - ev_deficit
         prob += ev_surplus <= ev_range * is_ev_surplus
         prob += ev_deficit <= ev_range * (1 - is_ev_surplus)
 
@@ -149,7 +163,7 @@ def solve_day(
         big_m_exp = max(pv[t] - load[t], 0.0) + p_max + 1.0
         prob += imp[t] <= big_m_imp * is_imp[t]
         prob += exp[t] <= big_m_exp * (1 - is_imp[t])
-    prob += energy[n] - e0 == surplus - deficit
+    prob += energy[n] - e_ref == surplus - deficit
     prob += surplus <= e_range * is_surplus
     prob += deficit <= e_range * (1 - is_surplus)
 
@@ -173,7 +187,8 @@ def solve_day(
     d = np.array([v.value() for v in dis], dtype=float)
     ev_energy = np.array([v.value() for v in evc], dtype=float) if use_ev else None
     schedule = _schedule(day, cfg, start_soc, c - d, str(date), ev_energy, ev_cfg if use_ev else None, ev_day,
-                         ev_start_soc)  # fmt: skip
+                         ev_start_soc, t0=t0, terminal_ref_soc=terminal_ref_soc, ev_terminal_ref_soc=ev_terminal_ref_soc,
+                         price_ref=(p_min, p_mean))  # fmt: skip
     objective = float(pulp.value(prob.objective)) if use_ev else float(-schedule["reward"].sum())
     return LPResult(
         cost_eur=float(schedule["cost_eur"].sum()),
@@ -193,8 +208,13 @@ def _schedule(
     ev_cfg: EVConfig | None = None,
     ev_day: EVDay | None = None,
     ev_start_soc: float = 0.5,
+    *,
+    t0: int = 0,
+    terminal_ref_soc: float | None = None,
+    ev_terminal_ref_soc: float | None = None,
+    price_ref: tuple[float, float] | None = None,
 ) -> pd.DataFrame:
-    """Rebuild the hourly history (episode_history() columns) from the LP's battery energies."""
+    """Rebuild the hourly history (episode_history() columns) from the LP's battery energies (keywords: see solve_day)."""
     b = cfg.battery
     eta = math.sqrt(b.efficiency_roundtrip)
     battery_grid = np.where(np.abs(battery_grid) < SNAP_KWH, 0.0, battery_grid)
@@ -208,10 +228,12 @@ def _schedule(
         grid = grid + ev_kwh
     import_kwh, export_kwh = np.maximum(grid, 0.0), np.maximum(-grid, 0.0)
     buy, feed = day["buy_price"].to_numpy(), day["feed_in_price"].to_numpy()
+    p_min, p_mean = price_ref if price_ref is not None else (float(buy.min()), float(buy.mean()))
+    e_ref = (start_soc if terminal_ref_soc is None else terminal_ref_soc) * b.capacity_kwh
     cost = buy * import_kwh - feed * export_kwh
     wear = cfg.wear_cost_eur_per_kwh * np.abs(stored)
     correction = np.zeros(len(day))
-    correction[-1] = terminal_value(float(energy[-1] - energy[0]), eta, float(buy.min()), float(buy.mean()))
+    correction[-1] = terminal_value(float(energy[-1] - e_ref), eta, p_min, p_mean)
     out = pd.DataFrame(
         {
             "date": date,
@@ -242,18 +264,20 @@ def _schedule(
         soc_ev = [ev_start_soc]
         for t in range(len(day)):
             soc = soc_ev[-1] + ev_cfg.charging_efficiency * ev_kwh[t] / ev_cfg.capacity_kwh
-            if ev_day.has_trip and t + 1 == ev_day.arrival_hour:
+            if ev_day.has_trip and t0 + t + 1 == ev_day.arrival_hour:
                 soc -= ev_day.trip_kwh / ev_cfg.capacity_kwh
             soc_ev.append(soc)
         out["ev_soc"] = soc_ev[1:]
-        out["ev_at_home"] = [ev_day.at_home(t) for t in range(len(day))]
+        out["ev_at_home"] = [ev_day.at_home(t0 + t) for t in range(len(day))]
         shortfall = np.zeros(len(day))
-        if ev_day.has_trip:
-            shortfall[ev_day.departure_hour - 1] = max(0.0, (ev_cfg.target_soc - soc_ev[ev_day.departure_hour]) * ev_cfg.capacity_kwh)  # type: ignore[operator]  # fmt: skip
+        dep = ev_day.departure_hour - t0 if ev_day.has_trip else None  # type: ignore[operator]
+        if dep is not None and 0 < dep <= len(day):
+            shortfall[dep - 1] = max(0.0, (ev_cfg.target_soc - soc_ev[dep]) * ev_cfg.capacity_kwh)
         out["ev_shortfall_kwh"] = shortfall
-        ev_delta_grid = (soc_ev[-1] - ev_start_soc) * ev_cfg.capacity_kwh / ev_cfg.charging_efficiency
+        ev_ref = ev_start_soc if ev_terminal_ref_soc is None else ev_terminal_ref_soc
+        ev_delta_grid = (soc_ev[-1] - ev_ref) * ev_cfg.capacity_kwh / ev_cfg.charging_efficiency
         ev_corr = np.zeros(len(day))
-        ev_corr[-1] = terminal_value(ev_delta_grid, 1.0, float(buy.min()), float(buy.mean()))
+        ev_corr[-1] = terminal_value(ev_delta_grid, 1.0, p_min, p_mean)
         out["ev_terminal_correction_eur"] = ev_corr
         out["reward"] = out["reward"] - shortfall * ev_cfg.shortfall_price_eur_per_kwh + ev_corr
     out.attrs.update(soc_min=b.soc_min, soc_max=b.soc_max, capacity_kwh=b.capacity_kwh)
