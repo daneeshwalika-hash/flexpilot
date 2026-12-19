@@ -11,15 +11,12 @@ Course project for alfatraining module 734 "Reinforcement Learning"; everything 
 
 ## Screenshots
 
-<!-- ===== PLACEHOLDER: live viewer screenshots (BC+PPO after a full played day) =====
-     Save as docs/images/viewer_layer_a.png and docs/images/viewer_layer_b.png (< 500 KB each), then remove this comment wrapper:
 <table>
 <tr>
-<td width="50%"><img src="docs/images/viewer_layer_a.png" alt="Live viewer, Layer A" width="100%"><br><sub>Live viewer, Layer A: BC+PPO after a full played day.</sub></td>
-<td width="50%"><img src="docs/images/viewer_layer_b.png" alt="Live viewer, Layer B" width="100%"><br><sub>Live viewer, Layer B: BC+PPO + shield after a full played day.</sub></td>
+<td width="50%"><img src="docs/images/viewer_layer_a.png" alt="Live viewer, Layer A, 25.11.2025" width="100%"><br><sub>Live viewer, Layer A, Tuesday 25.11.2025 (validation split): BC+PPO, seed 0 vs SelfConsumption after the full day; savings shown: +0.66 € net cost. Day selected for illustration (the first day, by price spread, with non-zero savings); not representative. Overall results over 322 test days are in the Results section.</sub></td>
+<td width="50%"><img src="docs/images/viewer_layer_b.png" alt="Live viewer, Layer B, 07.12.2025" width="100%"><br><sub>Live viewer, Layer B, Sunday 07.12.2025 (validation split): BC+PPO, seed 0 with EV safety shield vs EV_SmartPV_dayplan after the full day; savings shown: +0.20 € net cost; 🛡 in the SoC chart marks the hour (11:00) in which the shield forced fast charging. Day selected for illustration (the first day, by price spread, with positive savings and the shield active); not representative. Overall results over 322 test days are in the Results section.</sub></td>
 </tr>
 </table>
-===== END PLACEHOLDER ===== -->
 
 <table>
 <tr>
