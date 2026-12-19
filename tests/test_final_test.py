@@ -105,3 +105,15 @@ def test_dry_run_env_uses_three_validation_days_only() -> None:
     env = m.make_env(data, load_config(), dry_run=True)
     assert env.days == split_days(data, "val")[: m.DRY_RUN_DAYS]
     assert env.split == "all"  # single view, never the test split
+
+
+def test_savings_sign_with_negative_costs_and_undefined_gap() -> None:
+    m = load_script()
+    worse = m.summarise(m.Entry("idle", "rule", [None], [None], per_day=[_table([-0.5, -0.5])]), -2.0, -2.0)
+    assert worse["savings_pct"] == pytest.approx(-75.0)  # costs more than the (negative-cost) rule -> negative savings
+    assert worse["savings_eur_year"] == pytest.approx(-1.5 * 365)
+    assert np.isnan(worse["opt_gap"])  # rule == LP: no headroom, gap undefined
+    zero = m.summarise(m.Entry("x", "rule", [None], [None], per_day=[_table([1.0, 1.0])]), 0.0, -1.0)
+    assert np.isnan(zero["savings_pct"]) and zero["opt_gap"] == pytest.approx(2.0)
+    md = m.layer_table([worse], "SelfConsumption", {}, ev=False)
+    assert "| -75.0 % | -548 | n/a |" in md

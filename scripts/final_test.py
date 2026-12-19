@@ -57,6 +57,7 @@ START_SOC = 0.5
 RESET_SEED = 0  # evaluate_strategy plays every day with env reset seed 0
 DAYS_PER_YEAR = 365
 DRY_RUN_DAYS = 3
+EPS_EUR = 1e-6  # |rule| or |rule - LP| below this: savings % / optimality gap undefined ("n/a")
 IDLE_A = "Idle (no battery)"
 # Okabe-Ito identity colours (validated with the dataviz palette script); rules and LP are gray context.
 FAMILY_COLORS = {"BC+PPO": "#009E73", "PPO": "#0072B2", "DQN": "#D55E00", "MPC": "#CC79A7",
@@ -145,9 +146,12 @@ def summarise(entry: Entry, rule_cost: float, lp_cost: float) -> dict[str, Any]:
         "eur_day": cost,
         "eur_day_std": float(seed_means.std(ddof=1)) if len(seed_means) > 1 else None,
         "eur_year": cost * DAYS_PER_YEAR,
-        "savings_pct": 100.0 * (rule_cost - cost) / rule_cost,
+        # / |rule|: the sign stays "positive = cheaper than the rule" also when net costs are negative (feed-in income)
+        "savings_pct": 100.0 * (rule_cost - cost) / abs(rule_cost) if abs(rule_cost) > EPS_EUR else float("nan"),
         "savings_eur_year": (rule_cost - cost) * DAYS_PER_YEAR,
-        "opt_gap": brain.optimality_gap(cost, lp_cost, rule_cost),
+        "opt_gap": brain.optimality_gap(cost, lp_cost, rule_cost)
+        if abs(rule_cost - lp_cost) > EPS_EUR
+        else float("nan"),
         "cycles_day": float(np.mean([d["equivalent_full_cycles"].mean() for d in entry.per_day])),
         "n_seeds": len(seed_means),
         "seconds": entry.seconds,
@@ -175,6 +179,11 @@ def val_unseen_costs(layer: str, entries: list[Entry]) -> dict[str, float]:
     return out
 
 
+def fmt_num(x: float, fmt: str, suffix: str = "") -> str:
+    """Number with ``fmt``, or "n/a" if it is undefined (nan)."""
+    return f"{x:{fmt}}{suffix}" if np.isfinite(x) else "n/a"
+
+
 def fmt_paired(r: PairedResult) -> str:
     return (f"{r.mean_diff:+.3f} | [{r.ci_low:+.3f}, {r.ci_high:+.3f}] | {r.better} / {r.worse} / {r.equal} | "
             f"{'yes' if r.significant else 'no'}")  # fmt: skip
@@ -190,8 +199,8 @@ def layer_table(rows: list[dict[str, Any]], rule: str, val: dict[str, float], ev
         v = val.get(r["name"])
         vtxt = (f"{v:.3f} | {r['eur_day'] - v:+.3f}") if v is not None and np.isfinite(v) else "- | -"
         ev_txt = f" {r['misses']:.1f} / {r['departures']:.0f} | {r['shield_hours']:.1f} |" if ev else ""
-        lines.append(f"| {r['name']} | {r['n_seeds']} | {cost} | {r['eur_year']:.0f} | {r['savings_pct']:+.1f} % | "
-                     f"{r['savings_eur_year']:+.0f} | {r['opt_gap']:.2f} | {r['cycles_day']:.2f} |{ev_txt} {vtxt} |")  # fmt: skip
+        lines.append(f"| {r['name']} | {r['n_seeds']} | {cost} | {r['eur_year']:.0f} | {fmt_num(r['savings_pct'], '+.1f', ' %')} | "
+                     f"{r['savings_eur_year']:+.0f} | {fmt_num(r['opt_gap'], '.2f')} | {r['cycles_day']:.2f} |{ev_txt} {vtxt} |")  # fmt: skip
     return "\n".join(lines)
 
 
@@ -327,6 +336,8 @@ def header(results: list[dict[str, Any]], dry_run: bool) -> str:
         "- **MPC_LP used reset seed 0 only** (one noise draw); on validation it was averaged over 5 noise seeds (0-4).\n"
         "- **The strongest-rule reference was fixed in advance**: SelfConsumption (Layer A), EV_SmartPV_dayplan "
         "(Layer B). Savings %, optimality gap (rule = 1, LP = 0) and the paired comparisons use it.\n"
+        "- Savings % = (rule - strategy) / |rule| × 100, positive = cheaper than the rule (also when net costs are "
+        "negative through feed-in income); Savings €/year = (rule - strategy) × 365. n/a if undefined.\n"
         "- €/year = €/day × 365. Full cycles = battery throughput / (2 × capacity) per day (equivalent full cycles, "
         "Vollzyklen). EV misses = departures below the target SoC. Paired CIs: per-day differences, "
         "percentile bootstrap (flexpilot.analysis.paired, seed 0); days are autocorrelated, so the CIs are optimistic.\n"
