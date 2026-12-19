@@ -212,4 +212,4 @@ push; tests that need the git-ignored full data or trained models are skipped th
 
 ## License
 
-**License: to be decided.** Until then all rights are reserved (see [LICENSE](LICENSE)).
+**License: PolyForm Strict 1.0.0** - source available for viewing and evaluation; copying, redistribution, modification and commercial use are not permitted. Trained model weights are not included. See [LICENSE](LICENSE).
