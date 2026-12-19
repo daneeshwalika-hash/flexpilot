@@ -117,3 +117,11 @@ def test_savings_sign_with_negative_costs_and_undefined_gap() -> None:
     assert np.isnan(zero["savings_pct"]) and zero["opt_gap"] == pytest.approx(2.0)
     md = m.layer_table([worse], "SelfConsumption", {}, ev=False)
     assert "| -75.0 % | -548 | n/a |" in md
+
+
+def test_x_range_contains_zero_and_negative_values() -> None:
+    m = load_script()
+    left, right, text_x = m.x_range([-1.5, -0.3, float("nan")])
+    assert left < -1.5 and right > 0 and 0 <= text_x < right
+    left, right, text_x = m.x_range([0.5, 2.0])
+    assert left == 0.0 and 2.0 < text_x < right

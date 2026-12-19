@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib
+import matplotlib.ticker
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -207,6 +208,14 @@ def layer_table(rows: list[dict[str, Any]], rule: str, val: dict[str, float], ev
 # ---------------------------------------------------------------------------------------
 # Figures
 # ---------------------------------------------------------------------------------------
+def x_range(values: list[float]) -> tuple[float, float, float]:
+    """(left, right, label x) of a bar axis that always contains 0 and every value, with room for value labels."""
+    finite = [v for v in values if np.isfinite(v)] + [0.0]
+    lo, hi = min(finite), max(finite)
+    span = (hi - lo) or 1.0
+    return (lo - 0.04 * span if lo < 0 else 0.0), hi + 0.17 * span, hi + 0.03 * span
+
+
 def cost_figure(
     layer: str, rows: list[dict[str, Any]], val: dict[str, float], n_days: int, label: str, stem: Path
 ) -> None:
@@ -214,56 +223,59 @@ def cost_figure(
     fig, ax = plt.subplots(figsize=(8, 0.42 * len(rows) + 1.8))
     y = np.arange(len(rows))
     colors = [FAMILY_COLORS[r["family"]] for r in rows]
-    xerr = [r["eur_day_std"] or 0.0 for r in rows]
-    ax.barh(y, [r["eur_day"] for r in rows], height=0.62, color=colors, xerr=xerr,
-            error_kw={"ecolor": "#222222", "elinewidth": 1, "capsize": 3})  # fmt: skip
+    std = [r["eur_day_std"] or 0.0 for r in rows]
+    cost = [r["eur_day"] for r in rows]
+    ax.barh(y, cost, height=0.62, color=colors, xerr=std, error_kw={"ecolor": "#222222", "elinewidth": 1, "capsize": 3})
     vx = [val.get(r["name"], np.nan) for r in rows]
     ax.scatter(vx, y, s=46, facecolors="white", edgecolors="#222222", linewidths=1.4, zorder=3)
-    xmax = max(max(r["eur_day"] + (r["eur_day_std"] or 0) for r in rows), np.nanmax(vx) if np.isfinite(vx).any() else 0)
-    for yi, r in zip(y, rows, strict=True):
-        ax.text(xmax * 1.03, yi, f"{r['eur_day']:.3f}", va="center", ha="left", fontsize=8.5, color="#222222")
+    left, right, text_x = x_range([c - s for c, s in zip(cost, std, strict=True)]
+                                  + [c + s for c, s in zip(cost, std, strict=True)] + vx)  # fmt: skip
+    for yi, c in zip(y, cost, strict=True):
+        ax.text(text_x, yi, f"{c:.3f}", va="center", ha="left", fontsize=8.5, color="#222222")
+    if left < 0:
+        ax.axvline(0, color="#222222", lw=0.8)
     ax.set_yticks(y, [r["name"] for r in rows], fontsize=8.5)
-    ax.set_xlim(0, xmax * 1.13)
+    ax.set_xlim(left, right)
     ax.set_xlabel(f"net cost €/day ({label}, {n_days} days; lower is better)")
     ax.set_title(f"Layer {layer}: final test, net cost per strategy", fontsize=11, loc="left")
     ax.grid(axis="x", alpha=0.25)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    used = list(dict.fromkeys(r["family"] for r in reversed(rows)))
-    handles = [plt.Rectangle((0, 0), 1, 1, color=FAMILY_COLORS[f]) for f in used]
+    used = [f for f in FAMILY_COLORS if any(r["family"] == f for r in rows)]  # fixed legend order
+    handles: list[Any] = [plt.Rectangle((0, 0), 1, 1, color=FAMILY_COLORS[f]) for f in used]
     handles.append(plt.Line2D([], [], marker="o", ls="", markerfacecolor="white", markeredgecolor="#222222"))
     ax.legend(handles, [FAMILY_LABELS[f] for f in used] + ["val_unseen61 (reported)"], frameon=False, fontsize=8,
-              loc="upper center", bbox_to_anchor=(0.45, -0.12 if len(rows) < 10 else -0.08), ncol=4)  # fmt: skip
-    fig.tight_layout()
+              loc="upper center", bbox_to_anchor=(0.4, -0.48 / (0.42 * len(rows) + 0.9)), ncol=4)  # fmt: skip
     save(fig, stem)
 
 
 def paired_figure(pairs: list[tuple[str, PairedResult]], label: str, stem: Path) -> None:
-    fig, ax = plt.subplots(figsize=(8, 0.55 * len(pairs) + 1.4))
+    fig, ax = plt.subplots(figsize=(8, 0.55 * len(pairs) + 1.5))
     y = np.arange(len(pairs))[::-1]
     for yi, (_name, r) in zip(y, pairs, strict=True):
         ax.plot([r.ci_low, r.ci_high], [yi, yi], color="#222222", lw=2)
         ax.scatter([r.mean_diff], [yi], s=60, color="#222222", zorder=3)
-        ax.text(
-            r.ci_high, yi + 0.18, f" {r.mean_diff:+.3f} [{r.ci_low:+.3f}, {r.ci_high:+.3f}]", fontsize=8, va="bottom"
-        )
+        ax.text(1.02, yi, f"{r.mean_diff:+.3f} [{r.ci_low:+.3f}, {r.ci_high:+.3f}]", fontsize=8, va="center",
+                transform=ax.get_yaxis_transform())  # fmt: skip
+    ax.text(1.02, len(pairs) - 0.45, "mean [95 % CI]", fontsize=8, va="center", color="#555555",
+            transform=ax.get_yaxis_transform())  # fmt: skip
     ax.axvline(0, color="#888888", lw=1, ls="--")
+    ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(6))
     ax.set_yticks(y, [n for n, _ in pairs], fontsize=8.5)
     ax.set_ylim(-0.6, len(pairs) - 0.2)
-    ax.set_xlabel(f"mean per-day difference €/day, 95 % bootstrap CI ({label}; < 0: first strategy cheaper)")
-    ax.set_title("Paired per-day differences", fontsize=11, loc="left")
+    ax.set_xlabel(f"per-day difference €/day, first - second ({label}); < 0: first is cheaper")
+    ax.set_title("Paired per-day differences, 95 % bootstrap CI", fontsize=11, loc="left")
     ax.grid(axis="x", alpha=0.25)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    fig.tight_layout()
     save(fig, stem)
 
 
 def save(fig: Any, stem: Path) -> None:
     stem.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(stem.with_suffix(".png"), dpi=150)
-    fig.savefig(stem.with_suffix(".svg"))
+    fig.savefig(stem.with_suffix(".png"), dpi=150, bbox_inches="tight")
+    fig.savefig(stem.with_suffix(".svg"), bbox_inches="tight")
     plt.close(fig)
 
 
