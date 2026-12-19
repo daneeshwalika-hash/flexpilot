@@ -7,8 +7,8 @@ textColor = "#E6E9F0"
 
 [server]
 headless = true
-port = 8501
-# Listen on all interfaces so WSL2 forwards http://localhost:8501 to the Windows browser.
+port = 8502
+# Listen on all interfaces so WSL2 forwards http://localhost:8502 to the Windows browser.
 address = "0.0.0.0"
 
 [browser]

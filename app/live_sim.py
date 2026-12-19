@@ -2,7 +2,7 @@
 
 Run from the project root (in WSL):
     uv run streamlit run app/live_sim.py
-then open http://localhost:8501 in the (Windows) browser.
+then open http://localhost:8502 in the (Windows) browser.
 """
 
 from __future__ import annotations

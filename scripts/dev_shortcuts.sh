@@ -2,7 +2,7 @@
 # FlexPilot developer shortcuts. Source this file from ~/.bashrc (do not execute it):
 #   [ -f ~/flexpilot/scripts/dev_shortcuts.sh ] && source ~/flexpilot/scripts/dev_shortcuts.sh
 #
-#   fpdash     start the Streamlit live viewer (port 8501) and TensorBoard (port 6006) in the
+#   fpdash     start the Streamlit live viewer (port 8502) and TensorBoard (port 6006) in the
 #              background (each only if its port is free) and open both in the Windows browser
 #   fpstop     stop both
 #   fprestart  fpstop + fpdash (needed after code changes: Streamlit keeps old code in memory)
@@ -12,7 +12,7 @@
 # Logs: /tmp/fp_streamlit.log and /tmp/fp_tensorboard.log
 
 FP_DIR="$HOME/flexpilot"
-FP_VIEWER_PORT=8501
+FP_VIEWER_PORT=8502
 FP_TB_PORT=6006
 
 # True if something already listens on TCP port $1.

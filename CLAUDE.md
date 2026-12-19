@@ -35,7 +35,7 @@ Defined in `scripts/dev_shortcuts.sh`, sourced from `~/.bashrc` (Ubuntu terminal
 | Command | What it does |
 |---|---|
 | `flexpilot` | `cd ~/flexpilot` and activate `.venv` (alias in `~/.bashrc`) |
-| `fpdash` | start the Streamlit live viewer (http://localhost:8501) and TensorBoard (http://localhost:6006, logdir `results/runs`) in the background, each only if its port is free, and open both in the Windows browser |
+| `fpdash` | start the Streamlit live viewer (http://localhost:8502) and TensorBoard (http://localhost:6006, logdir `results/runs`) in the background, each only if its port is free, and open both in the Windows browser |
 | `fpstop` | stop the viewer and TensorBoard |
 | `fprestart` | `fpstop`, wait 2 s, `fpdash` (reloads changed code) |
 | `fpcode` | open the project in VS Code |
