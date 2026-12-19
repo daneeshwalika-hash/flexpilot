@@ -363,6 +363,7 @@ def evaluate_strategy(
     final: bool = False,
     record: bool = True,
     runs_path: Path = brain.RUNS_PATH,
+    per_day_out: list[pd.DataFrame] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Evaluate one strategy (one policy, or one policy per training seed) and record it in the brain.
 
@@ -371,6 +372,9 @@ def evaluate_strategy(
     name (the test split needs ``final=True``). Several seeds are aggregated as mean ± std (ddof=1) over
     the seeds, with the per-seed values kept. Returns {split label: record}; with ``record=True``
     each is appended to the registry and the leaderboard is refreshed.
+
+    ``per_day_out``: if a list is given, one copy of the per-day COLUMNS table (all days of ``env``) is appended per
+    policy, in the order of ``policies``. It only exposes what is computed anyway; results and records do not change.
     """
     brain.require_final(env.split, final)
     seed_list = list(seeds) if seeds is not None else [None] * len(policies)
@@ -385,6 +389,8 @@ def evaluate_strategy(
             per_day, hourly = refs[name]
         else:
             per_day, hourly = evaluate_with_hours(policy, env, start_soc, final=final)
+        if per_day_out is not None:
+            per_day_out.append(per_day.copy())
         for label, dates in views.items():
             m = _subset_metrics(per_day, hourly, dates, refs, env.cfg)
             cost = per_day if dates is None else per_day[per_day["date"].isin(dates)]
