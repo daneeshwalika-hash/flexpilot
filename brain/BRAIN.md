@@ -37,6 +37,19 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | PriceThreshold | 0.770 ± 1.518 (days) | 1 | 3.00 | 7/35/19 | 3.32 | 2026-11-27 | 35459f6+dirty |
 | Idle (no battery) | 1.534 ± 1.169 (days) | 1 | 7.90 | 8/53/0 | 0.00 | 2026-11-27 | 35459f6+dirty |
 
+**Layer A (battery) - test - FINAL** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
+
+| Strategy | Net cost €/day | Seeds | Opt. gap (SC=1) | Better/worse/equal vs SC | Grid kWh/day | Date | Commit |
+|---|---|---|---|---|---|---|---|
+| LP optimum | -1.013 ± 1.824 (days) | 1 | 0.00 | 191/0/131 | 0.40 | 2026-12-19 | 1d505e6 |
+| MPC_LP | -0.978 ± 1.817 (days) | 1 | 0.20 | 176/83/63 | 0.40 | 2026-12-19 | 1d505e6 |
+| BC+PPO (150 ep) | -0.967 ± 0.002 (seeds) | 3 | 0.26 ± 0.01 | 158.7/11.7/151.7 | 0.32 ± 0.04 | 2026-12-19 | 1d505e6 |
+| DQN 500k | -0.921 ± 0.022 (seeds) | 3 | 0.51 ± 0.12 | 124.3/36.7/161.0 | 0.18 ± 0.17 | 2026-12-19 | 1d505e6 |
+| PPO 500k ent_coef=0 | -0.920 ± 0.024 (seeds) | 3 | 0.52 ± 0.13 | 98.3/7.0/216.7 | 0.00 ± 0.00 | 2026-12-19 | 1d505e6 |
+| SelfConsumption | -0.833 ± 1.943 (days) | 1 | 1.00 | 0/0/322 | 0.00 | 2026-12-19 | 1d505e6 |
+| PriceThreshold | -0.598 ± 2.024 (days) | 1 | 2.31 | 15/113/194 | 1.71 | 2026-12-19 | 1d505e6 |
+| Idle (no battery) | 0.447 ± 1.778 (days) | 1 | 8.11 | 14/308/0 | 0.00 | 2026-12-19 | 1d505e6 |
+
 **Layer B (battery + EV) - val (91 days)** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
 
 | Strategy | Net cost €/day | Seeds | Opt. gap (EV_SmartPV_dayplan=1) | Better/worse/equal vs EV_Immediate (older records) / EV_SmartPV_dayplan | Grid kWh/day | EV kWh/day | EV shortfall kWh/day | Date | Commit |
@@ -84,6 +97,22 @@ Persistent memory of all results and lessons. Read this file and the last 10 ent
 | DQN 500k (Layer B) | 3.303 ± 0.061 (seeds) | 3 | 2.70 ± 0.16 | 53.7/7.3/0.0 | 0.33 ± 0.15 | 10.3 | 0.71 | 2026-11-27 | e94295d+dirty |
 | EV_Immediate | 4.332 ± 2.471 (days) | 1 | 5.39 | 0/0/61 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
 | Idle (EV_Immediate, no battery) | 5.406 ± 2.178 (days) | 1 | 8.20 | 8/53/0 | 0.00 | 20.7 | 0.00 | 2026-11-27 | 35459f6+dirty |
+
+**Layer B (battery + EV) - test - FINAL** - best run per strategy (€/day net cost; ± over seeds if several seeds, else over days)
+
+| Strategy | Net cost €/day | Seeds | Opt. gap (EV_SmartPV_dayplan=1) | Better/worse/equal vs EV_Immediate (older records) / EV_SmartPV_dayplan | Grid kWh/day | EV kWh/day | EV shortfall kWh/day | Date | Commit |
+|---|---|---|---|---|---|---|---|---|---|
+| LP optimum | 0.993 ± 2.508 (days) | 1 | 0.00 | 315/0/7 | 0.41 | 11.2 | 0.00 | 2026-12-19 | 1d505e6 |
+| MPC_LP+Shield | 1.440 ± 2.556 (days) | 1 | 0.56 | 219/79/24 | 0.44 | 14.5 | 0.00 | 2026-12-19 | 1d505e6 |
+| BC+PPO (Layer B)+Shield | 1.544 ± 0.022 (seeds) | 3 | 0.69 ± 0.03 | 175.7/120.7/25.7 | 0.22 ± 0.01 | 13.9 | 0.00 | 2026-12-19 | 1d505e6 |
+| PPO 500k (Layer B)+Shield | 1.670 ± 0.084 (seeds) | 3 | 0.85 ± 0.11 | 145.3/143.7/33.0 | 0.00 ± 0.00 | 14.2 | 0.00 | 2026-12-19 | 1d505e6 |
+| EV_SmartPV_dayplan | 1.788 ± 2.560 (days) | 1 | 1.00 | 0/0/322 | 0.00 | 12.9 | 0.12 | 2026-12-19 | 1d505e6 |
+| DQN 500k (Layer B)+Shield | 1.852 ± 0.092 (seeds) | 3 | 1.08 ± 0.12 | 100.3/196.0/25.7 | 0.11 ± 0.05 | 14.0 | 0.00 | 2026-12-19 | 1d505e6 |
+| EV_PVFirst | 1.921 ± 2.652 (days) | 1 | 1.17 | 66/202/54 | 0.00 | 13.6 | 0.00 | 2026-12-19 | 1d505e6 |
+| EV_SmartCheapest | 2.027 ± 2.169 (days) | 1 | 1.30 | 11/103/208 | 0.00 | 10.4 | 0.00 | 2026-12-19 | 1d505e6 |
+| EV_SmartPV | 2.827 ± 2.797 (days) | 1 | 2.31 | 10/218/94 | 0.00 | 21.5 | 0.12 | 2026-12-19 | 1d505e6 |
+| EV_Immediate | 4.098 ± 2.532 (days) | 1 | 3.91 | 5/313/4 | 0.00 | 20.7 | 0.00 | 2026-12-19 | 1d505e6 |
+| Idle (EV_Immediate, no battery) | 5.378 ± 2.530 (days) | 1 | 5.52 | 4/318/0 | 0.00 | 20.7 | 0.00 | 2026-12-19 | 1d505e6 |
 
 _Tariff netzebw_2026_v2: 64 strategy/split results of earlier tariff versions (netzebw_2026_v1, secondary-source §14a windows) are hidden; they remain in runs.jsonl._
 <!-- LEADERBOARD:END -->
