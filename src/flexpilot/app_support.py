@@ -354,7 +354,14 @@ class LiveEpisode:
 
     @property
     def cost(self) -> float:
+        """Electricity bill so far (EUR), without wear and terminal value."""
         return self.rows[-1]["cum_cost_eur"] if self.rows else 0.0
+
+    @property
+    def net_cost(self) -> float:
+        """Net cost so far (EUR) = -(sum of env rewards): bill + wear (+ EV shortfall), minus the terminal value at the
+        end of the day. After 24 hours it equals ``net_cost_eur`` of ``evaluate`` / ``evaluate_strategy`` for that day."""
+        return float(-self.env.episode_history()["reward"].sum()) if self.rows else 0.0
 
 
 def run_day(env: FlexHomeEnv, policy: Policy, date: dt.date, soc: float, seed: int) -> pd.DataFrame:

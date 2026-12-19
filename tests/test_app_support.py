@@ -167,3 +167,27 @@ def test_summary_savings_and_csv(sample: pd.DataFrame, cfg: HouseholdConfig) -> 
     assert math.isnan(savings(1.0, 0.0)[1])
     both = combined_history({"A": hs, "B": hc})
     assert len(both) == 48 and both.columns[0] == "policy"
+
+
+@pytest.mark.parametrize("layer", ["A", "B"])
+def test_net_cost_card_equals_evaluate_strategy_net_cost(layer: str) -> None:
+    """The viewer's "Net cost" card (LiveEpisode.net_cost after 24 h) is the per-day net cost of evaluate_strategy."""
+    from flexpilot.baselines.ev_rules import EVSmartPVDayPlanPolicy
+    from flexpilot.baselines.rules import SelfConsumptionPolicy
+    from flexpilot.config import DEFAULT_CONFIG_PATH, load_config
+    from flexpilot.data.splits import load_hourly
+    from flexpilot.eval.evaluate import evaluate_strategy
+
+    cfg = load_config(DEFAULT_CONFIG_PATH.with_name("household_layer_b.yaml") if layer == "B" else DEFAULT_CONFIG_PATH)
+    name, cls = ("EV_SmartPV_dayplan", EVSmartPVDayPlanPolicy) if layer == "B" else ("SelfConsumption", SelfConsumptionPolicy)
+    data = load_hourly(sample=True)
+    env = make_env(data, "train", cfg)
+    day = env.days[2]
+    ep = LiveEpisode(env, discover_policies(layer=layer)[name].factory(cfg), day, 0.5, 0)  # as the viewer builds it
+    while not ep.done:
+        ep.step()
+    per_day: list[pd.DataFrame] = []
+    evaluate_strategy(name, [cls(cfg)], make_env(data, "train", cfg), 0.5, script="test", record=False, per_day_out=per_day)
+    expected = per_day[0].set_index("date").loc[day.isoformat(), "net_cost_eur"]
+    assert ep.net_cost == pytest.approx(expected, abs=1e-9)
+    assert ep.cost == pytest.approx(sum(r["cost_eur"] for r in ep.rows))  # "bill only" line: the plain bill

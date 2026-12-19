@@ -246,18 +246,16 @@ def render() -> None:
     soc = sel.soc
     d_soc = delta(100 * soc, 100 * prev["soc"] if prev else (100 * sel.start_soc if n else None), "pp", "+.0f")
     pv, load = profile["pv_kw"].iloc[h], profile["load_kw"].iloc[h]
-    eur, pct = savings(sel.cost, cmp_.cost)
+    eur, pct = savings(sel.net_cost, cmp_.net_cost)  # net cost, the measure of README and evaluate_strategy
     pct_txt = "–" if math.isnan(pct) else f"{pct:+.1f} %"
     cards = [
         kpi(f"Buy price · {level}", f"{buy:.3f} €", price_colour, *d_price),
         kpi("Battery SoC", f"{100 * soc:.0f} %", BATTERY, *d_soc),
         kpi("PV ☀", f"{pv:.2f} kW", SOLAR, f"day total {profile['pv_kw'].sum():.1f} kWh"),
         kpi("Load 🏠", f"{load:.2f} kW", "#B8C0CC", f"day total {profile['load_kw'].sum():.1f} kWh"),
-        kpi(f"Cost · {policy_name}", f"{sel.cost:.2f} €", BATTERY,
-            f"this hour {last['cost_eur']:+.3f} €" if last else ""),
-        kpi(f"Cost · {compare_name}", f"{cmp_.cost:.2f} €", COMPARE,
-            f"this hour {cmp_.rows[-1]['cost_eur']:+.3f} €" if cmp_.rows else ""),
-        kpi("Savings (Ersparnis)", f"{eur:+.2f} €", BATTERY if eur >= 0 else RED, pct_txt,
+        kpi(f"Net cost · {policy_name}", f"{sel.net_cost:.2f} €", BATTERY, f"bill only: {sel.cost:.2f} €"),
+        kpi(f"Net cost · {compare_name}", f"{cmp_.net_cost:.2f} €", COMPARE, f"bill only: {cmp_.cost:.2f} €"),
+        kpi("Savings (net cost)", f"{eur:+.2f} €", BATTERY if eur >= 0 else RED, pct_txt,
             "up" if eur > 0 else "down" if eur < 0 else ""),
     ]  # fmt: skip
     ev = None
