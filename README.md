@@ -1,5 +1,7 @@
 # FlexPilot
 
+*Portfolio project - written for hiring managers, recruiters and engineers reviewing it.*
+
 FlexPilot is a reinforcement-learning (RL) agent that decides every hour how a German household with a 10 kWp PV
 system charges and discharges its 10 kWh home battery (Layer A) and, in Layer B, also when it charges its electric car
 (EV, 60 kWh, 11 kW wallbox). The goal is the lowest net electricity cost under dynamic day-ahead prices (DE-LU) and the
@@ -212,4 +214,4 @@ push; tests that need the git-ignored full data or trained models are skipped th
 
 ## License
 
-**License: PolyForm Strict 1.0.0** - source available for viewing and evaluation; copying, redistribution, modification and commercial use are not permitted. Trained model weights are not included. See [LICENSE](LICENSE).
+**License: PolyForm Strict 1.0.0** - source available; noncommercial use only, no redistribution or modification. Trained model weights are not included. Recruiters and employers may view, run and evaluate the project to assess the author's skills in a hiring process (additional permission in [LICENSE](LICENSE)).
