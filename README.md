@@ -1,10 +1,97 @@
 # FlexPilot
 
-A reinforcement-learning agent decides every hour how a German household charges or discharges its home
-battery (Layer A), later also the EV (Layer B) and heat pump (Layer C), to minimise electricity cost under
-dynamic day-ahead prices and §14a EnWG time-variable grid fees.
+FlexPilot is a reinforcement-learning (RL) agent that decides every hour how a German household with a 10 kWp PV
+system charges and discharges its 10 kWh home battery (Layer A) and, in Layer B, also when it charges its electric car
+(EV, 60 kWh, 11 kW wallbox). The goal is the lowest net electricity cost under dynamic day-ahead prices (DE-LU) and the
+time-variable grid fees of §14a EnWG Modul 3 (zeitvariable Netzentgelte), using the official Netze BW 2026 tariff
+(Netze BW "Netzentgelte Strom 2026", Version 1.2, Stand 12.12.2025, p. 7: NT 3.03 / ST 7.57 / HT 11.06 ct/kWh net).
+Course project for alfatraining module 734 "Reinforcement Learning"; everything runs on CPU.
 
-## MDP (FlexHomeEnv-v0, Layer A: home battery)
+## Results (final test, run once)
+
+Test split: 2026-01-01 to 2026-11-20, **322 days**, evaluated **once** with `scripts/final_test.py --final`
+(tariff netzebw_2026_v2, forecast noise 10 %, reset seed 0, start SoC 0.5). The reference rule was fixed before the
+run: SelfConsumption (Layer A) and EV_SmartPV_dayplan (Layer B). Net cost = bill + battery wear (+ EV shortfall
+penalty) − terminal value of the stored energy; lower is better. €/year = €/day × 365. Optimality gap =
+(strategy − LP) / (rule − LP): LP optimum = 0, reference rule = 1. Learned agents: mean ± std over 3 training seeds.
+Full report: [results/final_test.md](results/final_test.md).
+
+**Layer A: home battery.** Net costs are negative on average (feed-in income from PV), so the savings in €/year are the
+headline number; savings in % are only secondary.
+
+| Strategy | €/day | €/year | Saved vs SelfConsumption €/year | (%) | Opt. gap |
+|---|---|---|---|---|---|
+| LP optimum (perfect foresight, upper bound) | −1.013 | −370 | +66 | +21.6 % | 0.00 |
+| MPC_LP (rolling LP, noisy forecasts) | −0.978 | −357 | +53 | +17.3 % | 0.20 |
+| **BC+PPO (best learned agent)** | **−0.967 ± 0.002** | **−353** | **+49** | +16.0 % | **0.26** |
+| DQN | −0.921 ± 0.022 | −336 | +32 | +10.5 % | 0.51 |
+| PPO | −0.920 ± 0.024 | −336 | +32 | +10.4 % | 0.52 |
+| SelfConsumption (strongest rule) | −0.833 | −304 | 0 | 0 % | 1.00 |
+| PriceThreshold | −0.598 | −218 | −86 | −28.3 % | 2.31 |
+| Idle (no battery) | 0.447 | 163 | −467 | −153.7 % | 8.11 |
+
+**Layer B: battery + EV.** Learned agents and MPC_LP run behind the EV safety shield. EV misses = departures below the
+target SoC (of 282 departures).
+
+| Strategy | €/day | €/year | Saved vs EV_SmartPV_dayplan €/year | (%) | Opt. gap | EV misses |
+|---|---|---|---|---|---|---|
+| LP optimum (perfect foresight, upper bound) | 0.993 | 362 | +290 | +44.5 % | 0.00 | 0 |
+| MPC_LP + shield | 1.440 | 526 | +127 | +19.5 % | 0.56 | 0 |
+| **BC+PPO + shield (best learned agent)** | **1.544 ± 0.022** | **564** | **+89** | +13.6 % | **0.69** | **0** |
+| PPO + shield | 1.670 ± 0.084 | 610 | +43 | +6.6 % | 0.85 | 0 |
+| EV_SmartPV_dayplan (strongest rule) | 1.788 | 653 | 0 | 0 % | 1.00 | 9 |
+| DQN + shield | 1.852 ± 0.092 | 676 | −23 | −3.6 % | 1.08 | 0 |
+| EV_PVFirst | 1.921 | 701 | −49 | −7.4 % | 1.17 | 0 |
+| EV_SmartCheapest | 2.027 | 740 | −87 | −13.4 % | 1.30 | 0 |
+| EV_SmartPV | 2.827 | 1032 | −379 | −58.1 % | 2.31 | 9 |
+| EV_Immediate | 4.098 | 1496 | −843 | −129.2 % | 3.91 | 0 |
+| Idle (EV_Immediate, no battery) | 5.378 | 1963 | −1310 | −200.8 % | 5.52 | 0 |
+
+**Paired per-day differences** (322 days, 95 % percentile bootstrap CI, 10,000 resamples; < 0 = first is cheaper):
+
+| Comparison | Layer A €/day | Layer B €/day |
+|---|---|---|
+| BC+PPO − strongest rule | **−0.133** [−0.155, −0.112], significant | **−0.244** [−0.343, −0.152], significant |
+| MPC_LP − BC+PPO | −0.011 [−0.025, +0.002], not significant | **−0.104** [−0.133, −0.075], significant |
+
+**Validation (val_unseen61, Oct–Dec 2025, used for model selection) for comparison:** BC+PPO − rule −0.081
+[−0.112, −0.053] (A) and −0.117 [−0.195, −0.043] (B); MPC_LP − BC+PPO −0.056 [−0.083, −0.033] (A) and −0.087
+[−0.124, −0.053] (B); optimality gap of BC+PPO 0.47 (A) and 0.68 (B). On the test year BC+PPO kept its significant win
+over the rule in both layers, with larger absolute savings; MPC_LP's lead in Layer A shrank and is no longer significant.
+
+## Limits (read before quoting the numbers)
+
+- **MPC_LP is the stronger controller.** The rolling-horizon LP with noisy forecasts beats BC+PPO significantly in
+  Layer B; in Layer A it is ahead too, but not significantly. FlexPilot does **not** beat MPC. BC+PPO is the best
+  *learned* agent (better than plain PPO, DQN and every rule); its advantage over MPC_LP is speed (no optimisation at
+  runtime) and no need for a household model. MPC_LP was played with one noise draw (seed 0) on the test split; on
+  validation it was averaged over 5 noise seeds.
+- **Small absolute effect in Layer A:** +49 €/year vs SelfConsumption. On 154 of 322 days BC+PPO and SelfConsumption
+  cost exactly the same (battery filled by PV, nothing to optimise).
+- **EV safety:** the shield guarantees the departure target (0 misses for all shielded agents); the strongest EV rule
+  has no shield and missed 9 of 282 departures.
+- **Statistics:** days are autocorrelated, so the bootstrap CIs are slightly optimistic. The test period ends on
+  2026-11-20; €/year is the 322-day mean × 365, not a measured calendar year.
+- **Modelling assumptions:** supplier margin 2.5 ct/kWh (net, assumption); 2026 levies and the 2026 Netze BW tariff are
+  applied to all years of the data (2024–2026); EV shortfall penalty 0.79 €/kWh (public fast-charging replacement);
+  synthetic EV schedule (random trips, deterministic per date); base load from the BDEW H0 standard load profile
+  (Standardlastprofil), not a measured household; PV from Open-Meteo irradiance; hourly resolution.
+
+## Method
+
+1. **MDP** (custom Gymnasium env `FlexHomeEnv`): one episode = one day, 24 hourly steps; observation = SoC, 24 h of known prices, §14a window, noisy PV/load forecasts (+6 h), time features (Layer B adds 5 EV values); action = 5 battery modes (Layer B × 3 EV modes); reward = −cost − wear, plus an asymmetric terminal value.
+2. **Data:** day-ahead prices DE-LU (Energy-Charts, fallback SMARD), Open-Meteo weather for PV, BDEW H0 load; train 2024-01-01–2025-09-30, validation 2025-10-01–2025-12-31 (30 days for the EvalCallback, 61 unseen days for model selection), test 2026.
+3. **LP optimum:** PuLP + HiGHS with perfect foresight; the upper bound for every strategy.
+4. **Behaviour cloning + PPO:** the LP plan is mapped to the discrete modes (mode expert), a policy is pre-trained on it by supervised learning (behaviour cloning, up to 150 epochs with early stopping) and then fine-tuned with PPO (Stable-Baselines3, 3 seeds).
+5. **EV safety shield:** forces fast charging when the departure target would otherwise become unreachable; wraps any policy at evaluation time.
+6. **Baselines:** rules (Idle, SelfConsumption, PriceThreshold, five EV rules), LP optimum, and MPC_LP (hourly re-planned LP with noisy PV/load forecasts and exact prices).
+7. **Learned comparison:** plain PPO and DQN (500k steps, 3 seeds each) and an own tabular Q-learning agent (validation only, not part of the final test).
+8. **Evaluation:** net cost per day, optimality gap, paired per-day bootstrap CIs; every run is logged append-only in `brain/runs.jsonl`.
+
+<details>
+<summary>Full MDP, reward, tariff and baseline specification</summary>
+
+#### MDP (FlexHomeEnv-v0, Layer A: home battery)
 
 One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
 
@@ -56,7 +143,7 @@ One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
   a typical price. So buying energy just to hold it, or emptying the battery before midnight, never pays.
 - **Net cost** of a day = −(episode return) = bill + wear − terminal value. All strategies are compared on it.
 
-## Baselines
+#### Baselines
 
 - **Idle:** always HOLD (= household without battery).
 - **SelfConsumption:** always AUTO.
@@ -68,23 +155,61 @@ One episode = one local day, 24 hourly steps from 00:00 (Europe/Berlin).
 
 Run `uv run python scripts/evaluate_baselines.py --split val` → `results/tables/baselines_val.csv`.
 
-## Methods
+</details>
 
-Custom Gymnasium env, PPO/DQN (Stable-Baselines3), own tabular Q-learning, the rule baselines and the LP
-optimum. Everything runs on CPU. Live viewer: `uv run streamlit run app/live_sim.py` → http://localhost:8502.
+## How to reproduce
 
-## Development
+Requirements: Linux or WSL (Ubuntu), [uv](https://docs.astral.sh/uv/), Python 3.12, CPU only (CPU build of PyTorch).
 
-Shortcuts for the Ubuntu terminal: `source scripts/dev_shortcuts.sh` (or source it from `~/.bashrc`).
+```bash
+uv sync                                                     # environment from uv.lock
+uv run python scripts/download_data.py --end 2026-11-20    # public data (Energy-Charts/SMARD, Open-Meteo, BDEW H0), no API key
+uv run ruff check && uv run pytest                          # lint and tests
 
-| Command | What it does |
-|---|---|
-| `fpdash` | start the live viewer (http://localhost:8502) and TensorBoard (http://localhost:6006) in the background and open them |
-| `fpstop` / `fprestart` | stop them / restart them (needed after code changes) |
-| `fpcode` / `fpclaude` | open VS Code / Claude Code in the project |
+# Training (CPU). Trained model weights are NOT in the repository (results/models/ is git-ignored).
+uv run python scripts/train_bc_ppo.py --config configs/bc_ppo_e150.yaml --stage expert     # then --stage bc, --stage finetune
+uv run python scripts/train_bc_ppo.py --config configs/bc_ppo_layer_b.yaml --stage expert  # then bc, finetune, plain_ppo
+uv run python scripts/train_ppo.py --seed 42 --total-timesteps 500000                      # plain PPO, Layer A (seeds 42-44)
+uv run python scripts/train_dqn.py --layer A --stage train --seed 0                        # DQN (seeds 0-2; Layer B: --layer B)
 
-Logs: `/tmp/fp_streamlit.log`, `/tmp/fp_tensorboard.log`.
+# Evaluation on validation
+uv run python scripts/evaluate_baselines.py --split val    # Layer A rules + LP
+uv run python scripts/evaluate_layer_b.py                  # Layer B rules + LP
+uv run python scripts/mpc_eval.py                          # MPC_LP vs BC+PPO
+uv run python scripts/final_test.py --dry-run              # final-test pipeline on 3 validation days, records nothing
 
-## Status
+# Live viewer: http://localhost:8502 (TensorBoard: uv run tensorboard --logdir results/runs)
+uv run streamlit run app/live_sim.py
+```
 
-Work in progress (course project, alfatraining Modul 734).
+The final test (`scripts/final_test.py --final`) **was run once** on 2026-12-19 and is not repeated: the script refuses
+to run again when final test records exist. Shortcuts for the Ubuntu terminal (`fpdash`, `fpstop`, `fprestart`,
+`fpcode`, `fpclaude`) are in `scripts/dev_shortcuts.sh`.
+
+## Project structure
+
+```
+flexpilot/
+├── app/             Streamlit live viewer (live_sim.py) and results dashboard
+├── brain/           project memory: runs.jsonl (every evaluation, append-only), BRAIN.md (leaderboard), lessons.md
+├── configs/         household configs (Layer A, Layer B) and BC+PPO training configs
+├── data/            raw/ and processed/ (git-ignored), sample/ (small committed sample for CI)
+├── results/         final_test.md and other reports, figures/ (models/ and runs/ are git-ignored)
+├── scripts/         data download, training, evaluation, final_test.py, dev_shortcuts.sh
+├── src/flexpilot/   env/, agents/, baselines/, data/, eval/, analysis/, brain.py
+└── tests/           pytest suite
+```
+
+**Tests and CI:** GitHub Actions (`.github/workflows/tests.yml`) runs `uv run ruff check` and `uv run pytest` on every
+push; tests that need the git-ignored full data or trained models are skipped there. Locally all 207 tests pass.
+
+## Next steps
+
+- **Layer C:** add the heat pump (thermal storage of the building) to the action space.
+- **Home Assistant integration:** run the trained policy as a controller with live prices and forecasts.
+- **Real devices:** connect inverter, battery and wallbox and test the shielded agent on real hardware.
+- **15-minute resolution:** the day-ahead market trades 15-minute products since 2025-10-01; move the env from hourly steps to 15 minutes.
+
+## License
+
+**License: to be decided.** Until then all rights are reserved (see [LICENSE](LICENSE)).
