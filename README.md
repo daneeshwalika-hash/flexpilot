@@ -9,6 +9,41 @@ time-variable grid fees of §14a EnWG Modul 3 (zeitvariable Netzentgelte), using
 (Netze BW "Netzentgelte Strom 2026", Version 1.2, Stand 12.12.2025, p. 7: NT 3.03 / ST 7.57 / HT 11.06 ct/kWh net).
 Course project for alfatraining module 734 "Reinforcement Learning"; everything runs on CPU.
 
+## Screenshots
+
+<!-- ===== PLACEHOLDER: live viewer screenshots (BC+PPO after a full played day) =====
+     Save as docs/images/viewer_layer_a.png and docs/images/viewer_layer_b.png (< 500 KB each), then remove this comment wrapper:
+<table>
+<tr>
+<td width="50%"><img src="docs/images/viewer_layer_a.png" alt="Live viewer, Layer A" width="100%"><br><sub>Live viewer, Layer A: BC+PPO after a full played day.</sub></td>
+<td width="50%"><img src="docs/images/viewer_layer_b.png" alt="Live viewer, Layer B" width="100%"><br><sub>Live viewer, Layer B: BC+PPO + shield after a full played day.</sub></td>
+</tr>
+</table>
+===== END PLACEHOLDER ===== -->
+
+<table>
+<tr>
+<td width="50%"><img src="results/figures/final_test_layer_a.png" alt="Final test Layer A" width="100%"><br><sub>Layer A, final test 2026 (322 days): net cost €/day per strategy; error bars = std over 3 training seeds, circles = val_unseen61 values.</sub></td>
+<td width="50%"><img src="results/figures/final_test_layer_b.png" alt="Final test Layer B" width="100%"><br><sub>Layer B, final test 2026 (322 days): learned agents and MPC_LP behind the EV safety shield; circles = val_unseen61 values.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="results/figures/final_test_paired.png" alt="Paired differences" width="100%"><br><sub>Final test: paired per-day differences with 95 % bootstrap CI (BC+PPO vs strongest rule, MPC_LP vs BC+PPO).</sub></td>
+<td width="50%"><img src="results/figures/learning_curves_layer_a.png" alt="Learning curves Layer A" width="100%"><br><sub>Layer A training curves on the 30 EvalCallback days (mean ± std over 3 seeds); BC+PPO starts below the rule right after behaviour cloning.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="results/figures/learning_curves_layer_b.png" alt="Learning curves Layer B" width="100%"><br><sub>Layer B training curves without shield on the 30 EvalCallback days (mean ± std over 3 seeds); diamonds = final models with shield.</sub></td>
+<td width="50%"><img src="results/figures/mpc_layer_a.png" alt="MPC vs BC+PPO Layer A" width="100%"><br><sub>Layer A, val_unseen61: MPC_LP vs BC+PPO at 0 / 10 / 25 % forecast noise; MPC_LP is cheaper but degrades with noise, BC+PPO stays flat.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="results/figures/mpc_layer_b.png" alt="MPC vs BC+PPO Layer B" width="100%"><br><sub>Layer B, val_unseen61: MPC_LP + shield vs BC+PPO + shield at 0 / 10 / 25 % forecast noise; MPC_LP is cheaper at every level.</sub></td>
+<td width="50%"><img src="results/figures/forecast_noise_layer_a.png" alt="Forecast noise Layer A" width="100%"><br><sub>Layer A, val_unseen61: BC+PPO, PPO and DQN at 0 / 10 / 25 % forecast noise; all three stay almost flat, the rules use no forecast.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="results/figures/forecast_noise_layer_b.png" alt="Forecast noise Layer B" width="100%"><br><sub>Layer B, val_unseen61: shielded agents at 0 / 10 / 25 % forecast noise; only BC+PPO is cheaper than the rule EV_SmartPV_dayplan.</sub></td>
+<td></td>
+</tr>
+</table>
+
 ## Results (final test, run once)
 
 Test split: 2026-01-01 to 2026-11-20, **322 days**, evaluated **once** with `scripts/final_test.py --final`
