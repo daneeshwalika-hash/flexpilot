@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlexPilot: RL control of a home battery and EV charging under dynamic electricity prices</title>
+<meta name="description" content="FlexPilot is a reinforcement-learning agent that decides every hour how a German household charges its home battery and electric car under dynamic day-ahead prices and §14a EnWG time-variable grid fees. Final test on 322 unseen days of 2026, run once.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://daneeshwalika-hash.github.io/flexpilot/">
+<meta property="og:title" content="FlexPilot: RL control of a home battery and EV charging">
+<meta property="og:description" content="Behaviour cloning from an LP optimum plus PPO fine-tuning, with an EV safety shield. Beats the strongest pre-fixed rule on 322 unseen test days of 2026; the model-based MPC_LP baseline stays stronger.">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-soft: #f4f6f8;
+    --fg: #1b1f24;
+    --muted: #57606a;
+    --line: #d8dee4;
+    --accent: #00805c;
+    --accent-soft: #e3f4ee;
+    --warn: #8a5a00;
+    --warn-soft: #fff4dc;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1419;
+      --bg-soft: #182028;
+      --fg: #e6edf3;
+      --muted: #9aa6b2;
+      --line: #2d3741;
+      --accent: #3fcf9b;
+      --accent-soft: #12302a;
+      --warn: #f0b54a;
+      --warn-soft: #2e2510;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  main, header > .wrap, footer > .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+  header { background: var(--bg-soft); border-bottom: 1px solid var(--line); padding: 44px 0 36px; }
+  h1 { font-size: 2.3rem; line-height: 1.15; margin: 0 0 12px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.45rem; margin: 0 0 14px; }
+  h3 { font-size: 1.1rem; margin: 0 0 8px; }
+  section { padding: 36px 0 8px; }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  .lead { font-size: 1.15rem; max-width: 46em; margin-bottom: 10px; }
+  .sub { color: var(--muted); font-size: 0.95rem; margin-bottom: 22px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: inline-block; padding: 11px 18px; border-radius: 8px; font-weight: 600;
+    text-decoration: none; border: 1px solid var(--accent); min-height: 44px;
+  }
+  .btn.primary { background: var(--accent); color: var(--bg); }
+  .btn.secondary { color: var(--accent); background: transparent; }
+  .grid2 { display: grid; grid-template-columns: 1fr; gap: 20px; }
+  .grid2 > *, .figs > *, .shots > * { min-width: 0; }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; background: var(--bg); }
+  .card .big { font-size: 1.9rem; font-weight: 700; color: var(--accent); line-height: 1.2; }
+  .card .big small { font-size: 1rem; font-weight: 600; }
+  .card .vs { color: var(--muted); font-size: 0.95rem; margin-bottom: 12px; }
+  .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.ours td { font-weight: 700; background: var(--accent-soft); }
+  .ci { background: var(--bg-soft); border-radius: 8px; padding: 10px 12px; font-size: 0.93rem; }
+  .note { color: var(--muted); font-size: 0.93rem; }
+  figure { margin: 0; }
+  figure img {
+    display: block; width: 100%; height: auto; border: 1px solid var(--line);
+    border-radius: 8px; background: #ffffff;
+  }
+  figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 8px; }
+  .shots { display: grid; grid-template-columns: 1fr; gap: 28px; }
+  .figs { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .figs figure.wide { grid-column: 1 / -1; max-width: 640px; justify-self: center; }
+  ol.how { padding-left: 1.3em; margin: 0; }
+  ol.how li { margin-bottom: 8px; }
+  .limits { border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--radius) var(--radius) 0; padding: 16px 18px 6px; }
+  .limits ul { margin: 0; padding-left: 1.2em; }
+  .limits li { margin-bottom: 10px; }
+  footer { margin-top: 44px; border-top: 1px solid var(--line); background: var(--bg-soft); padding: 26px 0 34px; font-size: 0.9rem; color: var(--muted); }
+  footer p { margin-bottom: 8px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+  @media (max-width: 720px) {
+    body { font-size: 16px; }
+    header { padding: 32px 0 28px; }
+    h1 { font-size: 1.8rem; }
+    .figs { grid-template-columns: 1fr; }
+    .btn { flex: 1 1 100%; text-align: center; }
+    th, td { padding: 6px 5px; }
+    .card { padding: 14px; }
+    .card th:nth-child(3), .card td:nth-child(3) { display: none; }
+    .pm { display: block; font-size: 0.85em; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>FlexPilot</h1>
+    <p class="lead">A reinforcement-learning agent that decides every hour how a German household charges and discharges its home battery and, in Layer B, when it charges its electric car, to minimise net electricity cost under dynamic day-ahead prices and §14a EnWG time-variable grid fees (zeitvariable Netzentgelte).</p>
+    <p class="sub">Simulation on public data (10 kWp PV, 10 kWh battery, 60 kWh EV with 11 kW wallbox) · CPU only · final test on 322 unseen days of 2026, run once · course project, alfatraining module 734 “Reinforcement Learning”.</p>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/daneeshwalika-hash/flexpilot">View code on GitHub</a>
+      <a class="btn secondary" href="https://github.com/daneeshwalika-hash/flexpilot#readme">Read the README</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<section id="results" aria-labelledby="results-h">
+  <h2 id="results-h">Key results (final test 2026, run once)</h2>
+  <p>Test split 2026-01-01 to 2026-11-20, <strong>322 days</strong>, evaluated once. The reference rule was fixed before the run: the strongest rule from validation. Net cost = bill + battery wear (+ EV shortfall penalty) − terminal value of the stored energy; lower is better. €/year = €/day × 365. Learned agents: mean ± std over 3 training seeds.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Layer A: home battery</h3>
+      <div class="big">+49&nbsp;€<small>/year</small></div>
+      <div class="vs">BC+PPO vs SelfConsumption (strongest rule)</div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Strategy</th><th>€/day</th><th>€/year</th><th>Saved €/year</th></tr></thead>
+          <tbody>
+            <tr><td>LP optimum (perfect foresight, upper bound)</td><td>−1.013</td><td>−370</td><td>+66</td></tr>
+            <tr><td>MPC_LP (rolling LP)</td><td>−0.978</td><td>−357</td><td>+53</td></tr>
+            <tr class="ours"><td>BC+PPO (best learned agent)</td><td>−0.967 <span class="pm">± 0.002</span></td><td>−353</td><td>+49</td></tr>
+            <tr><td>SelfConsumption (strongest rule)</td><td>−0.833</td><td>−304</td><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="ci">Paired per-day difference BC+PPO − SelfConsumption: <strong>−0.133 €/day</strong>, 95 % CI [−0.155, −0.112]; the CI excludes 0 (significant). Better / worse / equal days: 160 / 8 / 154.</p>
+      <p class="note">Net costs are negative on average because of PV feed-in income.</p>
+    </div>
+
+    <div class="card">
+      <h3>Layer B: battery + EV</h3>
+      <div class="big">+89&nbsp;€<small>/year</small></div>
+      <div class="vs">BC+PPO + shield vs EV_SmartPV_dayplan (strongest rule)</div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Strategy</th><th>€/day</th><th>€/year</th><th>Saved €/year</th></tr></thead>
+          <tbody>
+            <tr><td>LP optimum (perfect foresight, upper bound)</td><td>0.993</td><td>362</td><td>+290</td></tr>
+            <tr><td>MPC_LP + shield</td><td>1.440</td><td>526</td><td>+127</td></tr>
+            <tr class="ours"><td>BC+PPO + shield (best learned agent)</td><td>1.544 <span class="pm">± 0.022</span></td><td>564</td><td>+89</td></tr>
+            <tr><td>EV_SmartPV_dayplan (strongest rule)</td><td>1.788</td><td>653</td><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="ci">Paired per-day difference BC+PPO + shield − EV_SmartPV_dayplan: <strong>−0.244 €/day</strong>, 95 % CI [−0.343, −0.152]; the CI excludes 0 (significant). Better / worse / equal days: 178 / 121 / 23.</p>
+      <p class="note">EV misses (departures below the target SoC): 0 of 282 with the shield, 9 of 282 for the rule.</p>
+    </div>
+  </div>
+  <p class="note" style="margin-top:16px">CIs: 95 % percentile bootstrap over the per-day differences, 10,000 resamples. Days are autocorrelated, so the CIs are slightly optimistic. Full report: <a href="https://github.com/daneeshwalika-hash/flexpilot/blob/main/results/final_test.md">results/final_test.md</a>.</p>
+</section>
+
+<section id="viewer" aria-labelledby="viewer-h">
+  <h2 id="viewer-h">Live viewer</h2>
+  <p>A Streamlit app replays one day hour by hour and compares the agent with a rule side by side.</p>
+  <div class="shots">
+    <figure>
+      <img src="images/viewer_layer_a.png" width="1600" height="900" loading="lazy" alt="Screenshot of the FlexPilot live viewer for Layer A on Tuesday 25.11.2025 after the full day: energy-flow diagram of PV, house, grid and battery, cost cards, hourly buy-price bars with §14a windows and the state-of-charge curves of BC+PPO and SelfConsumption.">
+      <figcaption>Live viewer, Layer A, Tuesday 25.11.2025 (validation split): BC+PPO, seed 0 vs SelfConsumption after the full day; savings shown: +0.66 € net cost. Day selected for illustration (the first day, by price spread, with non-zero savings); not representative. Overall results over 322 test days are in Key results above.</figcaption>
+    </figure>
+    <figure>
+      <img src="images/viewer_layer_b.png" width="1600" height="900" loading="lazy" alt="Screenshot of the FlexPilot live viewer for Layer B on Sunday 07.12.2025 after the full day: energy-flow diagram with PV, EV, house, grid and battery, cost cards including EV state of charge, hourly buy-price bars and state-of-charge curves of battery and EV with a shield marker.">
+      <figcaption>Live viewer, Layer B, Sunday 07.12.2025 (validation split): BC+PPO, seed 0 with EV safety shield vs EV_SmartPV_dayplan after the full day; savings shown: +0.20 € net cost; 🛡 in the SoC chart marks the hour (11:00) in which the shield forced fast charging. Day selected for illustration (the first day, by price spread, with positive savings and the shield active); not representative. Overall results over 322 test days are in Key results above.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="figures" aria-labelledby="figures-h">
+  <h2 id="figures-h">Figures</h2>
+  <div class="figs">
+    <figure>
+      <img src="images/final_test_layer_a.png" width="1167" height="787" loading="lazy" alt="Horizontal bar chart, Layer A final test 2026: net cost in euro per day for LP optimum, MPC_LP, BC+PPO, DQN, PPO, SelfConsumption, PriceThreshold and Idle, with circles for the validation values.">
+      <figcaption>Layer A, final test 2026 (322 days): net cost €/day per strategy, lower is better; error bars = std over 3 training seeds, circles = val_unseen61 (validation) values.</figcaption>
+    </figure>
+    <figure>
+      <img src="images/final_test_layer_b.png" width="1260" height="929" loading="lazy" alt="Horizontal bar chart, Layer B final test 2026: net cost in euro per day for LP optimum, MPC_LP with shield, the learned agents with shield and the EV charging rules, with circles for the validation values.">
+      <figcaption>Layer B, final test 2026 (322 days): learned agents and MPC_LP behind the EV safety shield; error bars = std over 3 training seeds, circles = val_unseen61 (validation) values.</figcaption>
+    </figure>
+    <figure class="wide">
+      <img src="images/forecast_noise_layer_a.png" width="1050" height="810" loading="lazy" alt="Line chart, Layer A on validation: net cost per day of BC+PPO, PPO and DQN at 0, 10 and 25 percent forecast noise, with horizontal lines for SelfConsumption, PriceThreshold and the LP optimum.">
+      <figcaption>Forecast-noise robustness, Layer A, val_unseen61 (validation, 61 days, not the test year): BC+PPO, PPO and DQN at 0 / 10 / 25 % noise on the future PV and load forecasts; error bars = std over 3 training seeds. All three stay almost flat; the rules use no forecast.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="how" aria-labelledby="how-h">
+  <h2 id="how-h">How it works</h2>
+  <ol class="how">
+    <li><strong>MDP</strong> (custom Gymnasium env): one episode = one day of 24 hourly steps; observation = battery SoC, known day-ahead prices, §14a window and noisy PV/load forecasts; action = 5 battery modes (Layer B × 3 EV modes); reward = −cost − wear.</li>
+    <li><strong>LP optimum</strong> (PuLP + HiGHS, perfect foresight) gives the upper bound and the expert plan.</li>
+    <li><strong>Behaviour cloning:</strong> the LP plan is mapped to the discrete modes, and a policy is pre-trained on it by supervised learning.</li>
+    <li><strong>PPO fine-tuning</strong> (Stable-Baselines3, 3 seeds) improves the cloned policy with the real reward.</li>
+    <li><strong>EV safety shield:</strong> forces fast charging when the departure target would otherwise become unreachable.</li>
+    <li><strong>Baselines:</strong> rules, the LP optimum, and MPC_LP (hourly re-planned LP with noisy PV/load forecasts).</li>
+  </ol>
+</section>
+
+<section id="limits" aria-labelledby="limits-h">
+  <h2 id="limits-h">Honest limits</h2>
+  <div class="limits">
+    <ul>
+      <li><strong>MPC_LP is the stronger controller.</strong> It beats BC+PPO significantly in Layer B (−0.104 €/day, 95 % CI [−0.133, −0.075]); in Layer A it is ahead too, but not significantly (−0.011 €/day, 95 % CI [−0.025, +0.002]). FlexPilot does <strong>not</strong> beat MPC. BC+PPO is the best <em>learned</em> agent; its advantage over MPC_LP is speed (no optimisation at runtime) and no need for a household model. On the test split MPC_LP was played with one noise draw (seed 0).</li>
+      <li><strong>Small absolute effect in Layer A:</strong> +49 €/year vs SelfConsumption; on 154 of 322 days both cost exactly the same (battery filled by PV, nothing to optimise).</li>
+      <li><strong>Statistics:</strong> days are autocorrelated, so the bootstrap CIs are slightly optimistic. €/year is the 322-day mean × 365, not a measured calendar year.</li>
+      <li><strong>Modelling assumptions:</strong> simulation, not real hardware; supplier margin 2.5 ct/kWh (assumption); 2026 levies and the 2026 Netze BW tariff applied to all years of the data; synthetic EV schedule; base load from the BDEW H0 standard load profile, not a measured household; PV from Open-Meteo irradiance; hourly resolution.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><strong>License: PolyForm Strict 1.0.0</strong>: source available; noncommercial use only, no redistribution or modification. Recruiters and employers may view, run and evaluate the project to assess the author's skills in a hiring process (additional permission in the <a href="https://github.com/daneeshwalika-hash/flexpilot/blob/main/LICENSE">LICENSE</a>).</p>
+    <p>Trained model weights are not included.</p>
+  </div>
+</footer>
+
+</body>
+</html>
