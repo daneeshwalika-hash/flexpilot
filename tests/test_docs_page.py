@@ -110,6 +110,13 @@ def test_claims_stay_honest(page: PageParser) -> None:
     assert "polyform strict 1.0.0" in text
 
 
+def test_footer_has_copyright_and_licence_link() -> None:
+    html = PAGE.read_text(encoding="utf-8")
+    footer = html[html.index("<footer>") : html.index("</footer>")]
+    assert "Copyright (c) 2026 Daneesh Walika" in footer
+    assert 'href="https://github.com/daneeshwalika-hash/flexpilot/blob/main/LICENSE"' in footer
+
+
 def test_readme_links_project_page() -> None:
     head = ROOT.joinpath("README.md").read_text(encoding="utf-8").splitlines()[:12]
     assert "Project page: https://daneeshwalika-hash.github.io/flexpilot/" in head

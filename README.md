@@ -237,7 +237,7 @@ flexpilot/
 ```
 
 **Tests and CI:** GitHub Actions (`.github/workflows/tests.yml`) runs `uv run ruff check` and `uv run pytest` on every
-push; tests that need the git-ignored full data or trained models are skipped there. Locally all 207 tests pass.
+push; tests that need the git-ignored full data or trained models are skipped there. Locally all 219 tests pass.
 
 ## Next steps
 
